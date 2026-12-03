@@ -1,0 +1,773 @@
+[English](CAPABILITY.md) · **简体中文**
+
+# 能力清单
+
+本文档是 abap-atlas 的能力清单：逐项说明每项能力的作用对象、提供该能力的工具，以及它在 ABAP 7.50 与
+8.16 上的实测结果。
+
+各章按官方功能域划分，一章对应 `adt_catalog_search` 的一个 `group`；章内再按对象分节，同一对象的全部
+能力记录在同一节里。
+
+## 0. 文档约定
+
+### 0.1 标识符
+
+每项能力分配唯一标识符，由一个大写字母和一个章内序号组成：字母是所在章的字母，序号是章内的位置，
+所以 `C7` 是 C 组的第七项能力，第十项写作 `C10`。
+
+- 编号按章排布：每一章用下一个字母，自 `1` 连续编到底，序号不封顶（`C10`、`C11` 照常）。同一字母内
+  不留空号；重复的标识符与不属 `<字母><数字>` 形式的标识符由文档闸门拒绝。
+- 标识符是引用键：评审、问题与拉取请求引用 `H1` 这样的标识符来指向一行。章节内容变动导致行序改变
+  时，编号随之重排，引用处同一次编辑内一起改掉，不保留旧号。
+- 一项能力占一行。同一能力的对象类型各有独立资源与行为时，每个类型各占一行：`E1` 与 `E3` 分别是表
+  与结构。
+
+### 0.2 层
+
+| 值 | 含义 |
+| --- | --- |
+| `ADT` | 经 HTTP 调用 SAP 的 ADT REST 集合，路径与媒体类型由该系统的 discovery 文档给出 |
+| `MCP` | 本服务器自己实现的一层：工具经 `tools/list` 暴露、由 `tools/call` 执行，`content` 是答复正文；`md` 部署另附 `structuredContent`（同一份文档），`json` 部署的正文本身就是那份文档；另注册资源模板（discovery、对象文档、源码、大纲）与提示模板（评审、按需求实现、解释） |
+| `Bridge` | 位于 `$TMP` 函数组 `ZBC_ATLAS_BRIDGE` 的 ABAP 代码，经 `/sap/bc/soap/rfc` 调用，用来做 ADT 没有提供资源的事。只有 `Bridge` 的行表示这项能力在所有版本都没有 ADT 资源（dynpro、CUA、SmartForm、事务码），版本格按此写 `ADT ➖ / Bridge ✅` |
+| `ADT+MCP` | 由两层协同完成：ADT 执行操作，服务器补充校验、投影或策略 |
+| `ADT+Bridge` | 该能力在公布了资源的版本走 ADT，在没有资源的版本走 bridge，因此一行跨两层，版本格说明当次是哪一层作答 |
+
+### 0.3 列
+
+| 列 | 内容 |
+| --- | --- |
+| `ID` | 0.1 定义的稳定标识符 |
+| `集合` | 该行实际到的 ADT 集合（`activation`、`cts/transportrequests`、`enhancements/enhsxs` 等，写在该层代码里的原字面量）；不是 ADT 资源的行写实现它的模块（`core/policy`、`sap/http`、`features/bridge/dispatch`）；随对象类型而定时为 `-` |
+| `能力` | 该行实现的功能，写成「功能名（类型键）」，例如“表（`TABL/DT`）”。操作不在这里罗列：哪些动作可用由项目符号与版本格表达 |
+| `层` | 实现该能力的层，定义见 0.2 |
+| `7.50`、`7.54`、`8.16` | 该版本上的操作，每行一个，标记见 0.4。`7.54` 未测，全部留空 |
+| 项目符号 | 表下的条目写明工具、它的 action 与备注：能干什么、用哪些参数、产出什么；被拒时写 T100 身份（如 `SADT_RESOURCE 001`）与触发条件。不写测量过程、不写实现：不出现函数模块名、类名、内部表名与源码行号 |
+
+能力的底层资源不单列一列。ADT 路径在调用时从 discovery 文档读取，bridge 操作由 `adt_catalog_search`
+命名；`adt_system_capabilities` 列出某个系统对外声明的资源。
+
+族工具（一个工具带多个 `action`）的入参按 action 分述：合并后的 schema 把每个字段都设为可选，否则
+一个 action 需要的字段会变成其它 action 的义务；每个 action 自己的必输字段改用 JSON Schema 的
+`allOf` + `if/then` 写在 `tools/list` 里（`if action=lock_object_create then required
+["packageName", "primaryTable"]`），所以模型在调用前就能读到要传什么。同一件事的两种键名（`name` 与
+`packageName`）以 `anyOf` 声明为二选一。缺字段时由参数校验在进入处理函数之前拒绝并指出字段名。
+
+这条约定覆盖全部带 `action` 的工具：`adt_codeintel` 的四个动作都要求 `type`+`name`+`line`+`column`，
+`adt_versions` 的 `content_get`/`diff_get` 要求 `version`，`adt_aff` 的 `files_list`/`read` 要求 `type`。
+唯一无法用这套结构表达的是 `adt_aff` 的 `specification_get`：它允许用 `path` 代替 `type`，因此由处理
+函数自己给出提示。
+
+action 名统一写成「实体 + 动词」，动词在最后：
+`<entity>[_<part>]_<get|list|create|update|save|set|delete|run|check|apply|read|publish|unpublish>`，
+例如 `lock_object_get`、`message_class_save`、`table_settings_get`。工具本身已经点明实体时
+（`adt_package`、`adt_workspace`）直接用动词：`list`、`get`、`create`、`delete`。同一个动作在所有工具里
+只用一个动词，不再出现 `dtel_info` 这类只有名词、或 `show_diff` 这类动词在前的名字。
+
+全部工具的入参对象都是**严格**的：未声明的键在进入处理函数之前被拒绝并点名，不会被静默丢弃。这一条
+同样适用于嵌套记录：`objects[]`、`fields[]`、`functions[]`、`helpParameters[]`、`messages[]` 里的条目也是
+严格对象，把 `length` 写成 `lenght` 会被拒绝后点名。答复在拒绝时给出定位所需的事实（锁持有人、最接近
+的列名、父请求状态）；口径见第 14 章。
+
+### 0.4 标记
+
+| 标记 | 含义 |
+| ---- | ---- |
+| ✅ | 调用成功，应答与能力承诺一致 |
+| ➖ | 调用已发出且未成功：该版本不提供该资源，或本部署把它关掉了（开关关闭、权限不足、系统禁止执行、只能由 SAP GUI 完成）。原因写在项目符号里 |
+
+版本格的写法：
+
+| 写法 | 读作 |
+| --- | --- |
+| `读取 ADT ✅` | ADT 原生可用；bridge 不参与，因而不写 |
+| `读取 ADT ✅ / Bridge ✅` | 两层都能做同一件事，同一行里的不同操作各走一层 |
+| `读取 ADT ➖ / Bridge ✅` | ADT 不支持，由 bridge 完成 |
+| `读取 ADT ➖ / Bridge ➖` | 两层都不可用（真缺口） |
+| `读取 MCP ✅` | 服务器自身实现，与 ADT/bridge 无关 |
+
+- 一格内每个操作占一行：同一格里的操作之间用 `<br>` 分隔，渲染出来就是多行，列本身右对齐，每行以
+  操作开头，再按层给结论。
+- 只有该次实测到的层才写；`ADT ➖ / Bridge ✅` 表示 ADT 不支持、由 bridge 完成，ADT 覆盖后只把那一行
+  改成 `ADT ✅`，行与操作名不动。
+
+### 0.5 章节与 `group` 的对应
+
+`adt_catalog_search` 与本文档使用同一套官方功能域：一章对应一个 `group`，章节按依赖方向排（先平台与
+治理，再对象域，最后运行时与桥接）。一行同时用到别的功能域的工具时（例如建表要经 `adt_object_create`），
+该行仍留在它所属的对象章节里，下表因此会给这些 `group` 列出多个章节。
+
+| `group` | 章节 |
+| ------- | ---- |
+| `platform` | 1, 2, 3, 4, 5, 6 |
+| `lifecycle` | 2, 5, 12 |
+| `repository` | 3 |
+| `source` | 3, 4, 9 |
+| `ddic` | 2, 5, 6 |
+| `cds` | 6 |
+| `enhancement` | 7 |
+| `transport` | 1, 8 |
+| `quality` | 9 |
+| `runtime` | 10 |
+| `data` | 1, 11 |
+| `bridge` | 12 |
+| `cloud` | 13 |
+
+## 1. 平台与治理
+
+### 1.1 服务器表面
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| A1 | `core/config` | 服务器配置 | MCP | 读取 ADT ✅ | | 读取 ADT ✅ |
+| A2 | `discovery` | 系统 ADT 能力（discovery） | ADT | 读取 ADT ✅ | | 读取 ADT ✅ |
+| A3 | `core/systems` | 会话状态 | MCP | 读取 ADT ✅<br>重置 ADT ✅ | | 读取 ADT ✅<br>重置 ADT ✅ |
+| A4 | `sap/http` | 任意集合调用 | ADT | 读取 ADT ✅<br>拒绝 ADT ✅ | | 读取 ADT ✅<br>拒绝 ADT ✅ |
+| A5 | `sap/http` | 请求日志 | MCP | 读取 ADT ✅ | | 读取 ADT ✅ |
+| A6 | `mcp/catalog-data` | 能力目录检索 | MCP | 读取 ADT ✅ | | 读取 ADT ✅ |
+| A7 | `discovery` | 服务器自省 | MCP | 读取 ADT ✅<br>清理 ADT ✅ | | 读取 ADT ✅<br>清理 ADT ✅ |
+| A8 | `system/components` | 系统环境 | ADT | 读取 ADT ✅ | | 读取 ADT ✅ |
+| A9 | `system/components` | 运行时与安全事实 | ADT | 读取 ADT ✅ | | 读取 ADT ✅ |
+
+- **A1**（`adt_system_list`）：答公共默认（`defaultSystem`、`policy`、`server`、`http`、`cache`、`exclude`）与所选系统的端点、模式及合并后的策略；不传 `system` 时答默认系统。凭据不回显，主机名脱敏为 `<host>`。
+- **A2**（`adt_system_capabilities`）：`filter` 按路径子串裁剪，`withTemplates` 附带 URI 模板与参数名，结果缓存 10 分钟。
+- **A3**（`adt_system_info`, `adt_session_reset`）：`adt_system_info` 报 `reachable`、`cookies`（仅名称）、`csrf`、`locks` 与 `blocked`；`adt_session_reset` 丢弃 Cookie 与令牌缓存并回显 `dropped`，再取新令牌。
+- **A4**（`adt_call`）：按 `path` 与 `query` 调已公布的集合，`accept`、`maxBytes`、`raw` 控制解析；未公布的路径在发出前以 `E_NOT_ADVERTISED` 拒绝，答本系统 ABAP 版本与同类已公布路径；正文按媒体类型给 JSON、树或片段。
+- **A5**（`adt_http_log`）：最近 5000 条交换，每条给 `seq`、方法、路径与查询、状态、耗时、字节数；`maxResults` 与 `offset` 分页，正文只留前 2 KB，解析不了的给文本片段。
+- **A6**（`adt_catalog_search`）：按 `query`、`group`、`kind` 过滤，按词而非子串匹配（`atc` 命中 `adt_atc` 及其 action），`offset` 与 `maxResults` 分页，每条给 `support` 状态。
+- **A7**（`adt_manage` `action=object_types_list`, `action=discovery_raw_get`, `action=cache_clear`, `action=feature_probe`）：`object_types_list` 给本服务器注册表（与系统版本无关）、`discovery_raw_get`（必输 `maxBytes`，`offset` 读中段）、`cache_clear`、`feature_probe`（必输 `maxResults`）。
+- **A8**（`adt_system_facts` `action=information_get`, `action=components_list`, `action=clients_list`, `action=users_list`, `action=servers_list`）：`information_get`、`components_list`、`clients_list`、`users_list`、`servers_list` 五个动作；`filter` 过滤，`offset` 与 `maxResults` 分页，`total` 给总数。
+- **A9**（`adt_system_facts` `action=package_settings_get`, `action=reentrancy_ticket_get`, `action=abap_release_get`）：`package_settings_get` 给包的检查设置（`showPackageCheckErrors`、`ignoreReleasedObjects`）；`reentrancy_ticket_get` 给本连接票据的长度与脱敏值；`abap_release_get` 给 ABAP 版本与 `SAP_BASIS` 支持包。
+
+### 1.2 会话与传输
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| A10 | `core/auth` | 口令认证 | MCP | 认证 ADT ✅ | | 认证 ADT ✅ |
+| A11 | `core/auth` | OAuth2 与 bearer 认证 | MCP | 认证 ADT ✅ | | 认证 ADT ✅ |
+| A12 | `core/auth` | JWT 转发 | MCP | 认证 ADT ✅ | | 认证 ADT ✅ |
+| A13 | `sap/session` | Cookie 与 CSRF 维护 | ADT | 认证 ADT ✅ | | 认证 ADT ✅ |
+| A14 | `sap/http` | 超时、重试与限流 | MCP | 防护 ADT ✅ | | 防护 ADT ✅ |
+| A15 | `core/http-server` | 入站校验与 CORS | MCP | 防护 ADT ✅ | | 防护 ADT ✅ |
+| A16 | `core/http-server` | MCP 传输 | MCP | 运行 ADT ✅ | | 运行 ADT ✅ |
+
+- **A10**：认证为 `auth.type=basic`：用户名与口令以 `keychain:` / `env:` / `file:` 引用给出，明文在加载时即被拒绝。写请求自动带 `X-CSRF-Token`；Cookie 名与令牌值都不回显。
+- **A11**：`auth.type=oauth2` 执行客户端凭据授权，令牌在过期前刷新；`auth.type=bearer` 把令牌原样作为 `Authorization: Bearer` 发送。两者都是出站授权，与传输方式无关，stdio 与 HTTP 都适用；`basic` 系统不经过这条路径。
+- **A12**：默认关闭。启用需要 `server.forwardBearer=true`、HTTP 传输、一个入站 JWT 签发方（`server.auth.mode=jwt` 与 `jwksUrl`，可选 `issuer` / `audience` / `requiredScopes`），以及一个用于兑换令牌的 SAP OAuth 客户端。开启后每个调用方拿到自己的 `Atlas`，Cookie、CSRF 与锁互不共用。
+- **A13**：会话按系统维护：Cookie 与 CSRF 令牌在调用之间保留，两种会话类型各持一枚令牌。`adt_session_reset` 先拍快照再重置，回显 `dropped` 中被丢弃的 Cookie 名与令牌缓存，随后立即重新取令牌；尚未建立会话时 `dropped` 为空。令牌被拒时先刷新一次再重试。
+- **A14**：每个系统一个令牌桶（`http.rateLimit` 或该系统自己的 `limits`），超过并发上限时其余请求排队；传输失败按 `http.retries` 重试，`429` 按其 `Retry-After`（秒数与 HTTP 日期两种写法）暂停令牌桶再放行。**传输请求号在这里统一兜底，对所有模块生效**：`corrNr` 去空白、转大写、按 `TRKORR` 截 20 位；组织器答为**任务**的号，上线前换成它的父请求号（带着任务号保存会被拒 `CTS_WBO_API 020`）；保存或删除被拒且答复点名“已记在请求 R”时，用 `R` 重发一次，那是唯一能承载这个对象的号。`POST` 永不重发：被拒的创建还没有东西可记，重发会建出第二个对象。能不能写进**别人的**请求是人来定的：对象类工具在拿到 `confirmForeignRequest: true` 之前以 `E_TRANSPORT_CONSENT` 拒（点名属主与两条出路）。
+- **A15**：`auth.mode` 为 `apiKey`/`jwt` 时校验入站凭据（缺失 401、不符 403），`cors.allowedOrigins` 校验 `Origin`（不符 403）；答复带 `nosniff`、`X-Frame-Options: DENY` 与 CSP；`auth.mode=none` 时另查 `Host`（仅 loopback）。
+- **A16**：stdio 承载工具调用；`--http` 时 `/health` 供探活，`/mcp` 可完成 initialize（SSE）。`transport=http` 且 `auth.mode=none` 时只允许绑定 loopback，其它 `server.host` 在加载配置时即被拒绝。
+
+### 1.3 策略与治理
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| A17 | `core/features` | 能力开关 | MCP | 防护 ADT ✅ | | 防护 ADT ✅ |
+| A18 | `core/policy` | 部署模式限制 | MCP | 防护 ADT ✅ | | 防护 ADT ✅ |
+| A19 | `core/policy` | 可写包与对象名白名单 | MCP | 防护 ADT ✅ | | 防护 ADT ✅ |
+| A20 | `core/policy` | SQL 关键字白名单 | MCP | 校验 ADT ✅ | | 校验 ADT ✅ |
+| A21 | `cts/transportrequests` | 传输绑定 | MCP | 防护 ADT ✅ | | 防护 ADT ✅ |
+| A22 | `core/workspace` | 写入审计与撤销 | MCP | 读取 ADT ✅<br>修改 ADT ✅ | | 读取 ADT ✅<br>修改 ADT ✅ |
+| A23 | `core/workspace` | 源码基线 | MCP | 创建 ADT ✅<br>读取 ADT ✅<br>删除 ADT ✅ | | 创建 ADT ✅<br>读取 ADT ✅<br>删除 ADT ✅ |
+| A24 | `domain/journal` | 本地审计台账与备份 | MCP | 修改 ADT ✅<br>删除 ADT ✅ | | 修改 ADT ✅<br>删除 ADT ✅ |
+| A25 | `mcp/shared` | 应答格式与日志 | MCP | 读取 ADT ✅ | | 读取 ADT ✅ |
+
+- **A17**：五个开关决定这里能做什么：`read`（读对象与源码）、`write`（含传输与 ATC 修复）、`activate`（可以只激活不写）、`data_preview`（看业务数据）、`sql`（自由式 SQL 这一面，能写什么由 `sqlKeywords` 决定）。没配 `policy` 的系统默认：读与 SQL 开，写、激活、数据预览关。缺哪个开关就报哪个，拒绝发生在连上 SAP 之前。
+- **A18**：在能力开关之上再按系统模式限一层：`dev` 读、写、激活、数据预览与 SQL 全开；`qas` 放开读、数据预览、激活与 SQL，写始终关闭；`prd` 只允许读与数据预览。开关先于模式判定：`adt_system_list` 回显配置里的开关，模式限制在调用时生效。
+- **A19**：`writePackages` 按通配符限制对象所在的包，`writeObjects` 限制对象名，两者独立生效，包名无法确定时同样拒绝。越界分别报 `E_PACKAGE_FORBIDDEN` 与 `E_OBJECT_FORBIDDEN`，`details.gate` 指明是哪一道；读与激活不受这两个列表限制。
+- **A20**（`adt_data_sql`）：只放行一条读取语句：拒绝 `;`、非 `SELECT`/`WITH` 开头、`policy.sqlKeywords` 未启用的写动词与表别名，`details.rule` 指出是哪条规则。
+- **A21**（`adt_transport` `action=arm`, `action=check`, `action=create`）：`action=arm` 把对象与请求绑定 `ttlSeconds`（30-3600，默认 300），窗口内的写删自动带该请求；`action=check` 给 `needsRequest` 与 `packageOfObject`；`action=create` 可带 `type`/`name` 先查重，`force: true` 才为已记录的对象再建请求。包记录更改而未给请求时答 `E_TRANSPORT_REQUIRED`；给了别的请求号答 `E_TRANSPORT_LOCKED` 并点名该对象已有的请求。
+- **A22**（`adt_edit_review` `action=list`, `action=keep`, `action=undo`, `action=diff_get`）：每次经 `adt_object_write` 的写入先记下被替换掉的源码，记录按系统存放，`id` 带系统、类型、名字与时间戳。`list` 列出记录与处理状态；`diff_get` 把记录里的旧源码与对象当前工作区逐行比对；`undo` 写回旧源码并默认 `activate: true`，`activate: false` 只写草稿；`keep` 只标记、不改对象。
+- **A23**（`adt_workspace` `action=pin`, `action=status_get`, `action=diff_get`, `action=list`, `action=drop`）：`pin` 存活动源码快照，`status_get` 比当前工作区给 `changed`，`diff_get` 给逐行片段，`list`/`drop` 管本地快照；只差空行或排版时 `changed: false`。
+- **A24**（`adt_object_delete` 写备份；每个会改动的工具都追加一条记录）：每个改动类调用向本地 JSONL 台账追加一条（会话、系统、操作者、工具、结果、对象、脱敏参数），源码不入账只记 `{omitted, bytes}`；删除前另存 AFF 备份。
+- **A25**：`server.output.format` 决定全部工具的应答（`md` 附 `structuredContent`，`json` 正文即文档），工具不接受 `format`；`server.logLevel` 决定日志行。
+
+### 1.4 没有删除服务时的删除
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| A26 | `deletion/delete` | 无删除服务时的字典对象移除 | ADT | 删除 ADT ✅ | | 删除 ADT ✅ |
+
+- **A26**（`adt_object_delete`）：先备份再删，删除后确认 404；有删除服务的版本走删除服务，没有的经字典删除。回答把三件事分开：`deleted`（本次调用确实存了一条删除）、`gone`（对象已经不在了）、`residual`（系统还留着的账面痕迹，例如 `inactive-list entry`）。存在性靠多个证人判断，不只看对象文档：文档答 404 而源码仍可读的对象**是活的**（实测于 8.16 的一个程序，只查文档会把它报成已删），而类与接口只用源码确认：类文档对已删对象会抛未捕获的 `CLASS_NOT_EXISTING`，每次这样的读都在系统里留下一条短转储。依赖拒绝时给 `E_DEPENDENCY` 与 `dependents`（由 where-used 列出并按消费方优先排序）；`cascade: true` 按该顺序代删后再删目标，有界（每个对象最多 10 个依赖、最多 3 层），每个依赖走同一套包/请求/校验规则。
+
+### 1.5 包（DEVC/K）
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| A27 | `packages` | 包（`DEVC/K`）元数据 | ADT+Bridge | 读取 ADT ➖ / Bridge ✅ | | 读取 ADT ✅ |
+| A28 | `packages` | 包（`DEVC/K`）约定与创建约束 | ADT+Bridge | 读取 ADT ➖ / Bridge ✅ | | 读取 ADT ✅<br>校验 ADT ✅ |
+| A29 | `packages/validation` | 包（`DEVC/K`）创建检查，不写入 | ADT+Bridge | 检查 ADT ➖ / Bridge ✅ | | 检查 ADT ✅ |
+| A30 | `packages` | 在传输请求中创建包（`DEVC/K`） | ADT+Bridge | 创建 ADT ➖ / Bridge ✅<br>读取 ADT ➖ / Bridge ✅<br>删除 ADT ➖ / Bridge ✅ | | 创建 ADT ✅<br>读取 ADT ✅<br>删除 ADT ✅ |
+| A31 | `packages` | 包（`DEVC/K`）子项与包树 | ADT+Bridge | 读取 ADT ➖ / Bridge ✅ | | 读取 ADT ✅ |
+
+- **A27**（`adt_package` `action=get`）：`get` 给类型、软件组件、传输层、上层包与负责人；8.16 另带 `packageType`、`isEncapsulated`、`recordChanges`，7.50 另带 `responsible` 与 `objectExists`。`$TMP` 答 `LOCAL`、`recordChanges: false`。7.50 的读取由 bridge 经 in-system API 提供，bridge 关闭时答 `E_CAPABILITY_DISABLED`（`service-inactive`）。【7.50 依据】无资源：7.50 的 discovery 未声明 `packages`
+- **A28**（`adt_package` `action=conventions_get`, `action=constraints_get`）：`conventions_get` 归纳 `Z*` 包用的软件组件与传输层，`constraints_get` 给创建时的名称与组件约束。8.16 的 `packages` 集合用 templateLink 公布五个 value help（`transportlayers`、`softwarecomponents`、`applicationcomponents`、`translationrelevances`、`abaplanguageversions`），`conventions_get` 直接读它们，`constraints_get` 同样走 ADT；7.50 既无 `packages` 集合也无任何 templateLink，`conventions_get` 记 ➖、由 bridge 经 in-system API 提供，`constraints_get` 答 `E_UNSUPPORTED`。【7.50 依据】无资源：7.50 的 discovery 未声明 `packages`
+- **A29**（`adt_package` `action=check`）：创建前的检查，不写入任何东西。7.50 不提供 `/sap/bc/adt/packages`，检查改由 bridge 交给包 API：`CREATE_NEW_PACKAGE` 在 `SAVE_GENERIC` 之前不落库，规则与创建完全相同，答 `usable` 与拒绝原因（已存在、层无效、组件缺失等），实测通过后同名包仍不存在；8.16 接受 `HOME/ZDEV` 中的名称，答 `SEVERITY=OK`，并把推导出来的每一项写进 `defaults`（软件组件取房内约定、`recordChanges` 取 `$constraints` 中不可编辑的值、层取调用方给的）。【7.50 依据】无资源：7.50 的 discovery 未声明 `packages/validation`
+- **A30**（`adt_package` `action=create`, `action=delete`）：`create` 在 `transportLayer` 指定的层建包（8.16 经 ADT、7.50 经包 API），`delete` 删并确认消失。**记不记录变更由 client 的 `$constraints` 定**：`HOME` 这类软件组件层是 `changeRecording: true` 且不可编辑，`Z` 包必然记录；`LOCAL` 是 `false` 且不可编辑，但其包名必须以 `$` 或 `TEST` 开头（`TR414`），落在 `policy.writePackages`（`Z*`/`Y*`/`$TMP`）之外，所以这套策略下拿不到非记录包；不服务 `$constraints` 的发布对任何包都答 `cancelled_in_corr`，因此该标志按 true 处理，并在**发送前**拒绝，答复写明依据。`create` 的结果以读回为准：`pak:superPackage` 不被采纳（读回为空，父包由请求路由给出），`verified` 与读回字段才是答案。**删包时「树是空的」不等于可删**：在未释放的请求里删掉的对象会留下 `TADIR` 行（`DELFLAG='X'`，`DEVCLASS` 仍指该包），系统据此判「仍然包含开发对象」并以 400 拒绝，须先释放该请求再删包。7.50 的建删由 bridge 经 in-system API 提供；8.16 的建与删都走 ADT：`create` 交出 `ZATLAS_PKG10` 并读回 `HOME`/`SAP`/`recordChanges`，`delete` 带同一请求后由 `/sap/bc/adt/packages` 删掉（`via: adt`）。删除被拒时按 `E_TRANSPORT_LOCKED` 指名占用该名字的未释放请求。同一效果可用 `adt_object_delete type=DEVC`。【7.50 依据】无资源：7.50 的 discovery 未声明 `packages`
+- **A31**（`adt_package` `action=tree_get`）：`tree_get` 把 `$TMP` 的树按对象类型分组，每个节点带名称、类型与数量，节点数取决于当前内容。本地包按用户限定作用域，`user` 参数就是官方客户端的 `user_name`。7.50 的树由 bridge 经 in-system API 读取，bridge 关闭时答 `E_CAPABILITY_DISABLED`（`service-inactive`）。【7.50 依据】无资源：7.50 的 discovery 未声明 `packages`
+
+### 1.6 业务对象
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| A32 | `bopf/businessobjects` | BOPF 业务对象 | ADT | 读取 ADT ✅ | | 读取 ADT ✅ |
+
+- **A32**（`adt_bopf` `action=model_get`, `action=document_get`）：`model_get` 读业务对象的模型（节点、持久化、元素、关联、动作、校验与查询），`document_get` 给原始 XML。
+
+## 2. 生命周期（检查、激活、锁）
+
+### 2.1 写入与生命周期
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| B1 | - | 创建前的名称校验 | ADT | 校验 ADT ✅ | | 校验 ADT ✅ |
+| B2 | `textelements/programs` | 文本元素（`PROG/P`） | ADT+Bridge | 读取 ADT ➖ / Bridge ✅<br>修改 ADT ➖ / Bridge ✅<br>删除 ADT ➖ / Bridge ✅ | | 读取 ADT ✅<br>修改 ADT ✅<br>删除 ADT ✅ |
+| B3 | - | 仓库对象创建，经回读校验 | ADT | 创建 ADT ✅ | | 创建 ADT ✅ |
+| B4 | - | 加锁下的源码内容，经回读校验 | ADT | 修改 ADT ✅ | | 修改 ADT ✅ |
+| B5 | - | 对行范围、字符范围或文本出现的编辑 | ADT+MCP | 修改 ADT ✅ | | 修改 ADT ✅ |
+| B6 | `checkruns` | 语法与一致性检查，可选择报告器 | ADT | 检查 ADT ✅ | | 检查 ADT ✅ |
+| B7 | `activation` | 激活，可选强制运行 | ADT | 激活 ADT ✅ | | 激活 ADT ✅ |
+| B8 | `activation/inactiveobjects` | 已保存但未激活的对象 | ADT | 读取 ADT ✅ | | 读取 ADT ✅ |
+| B9 | `deletion/delete` | 经删除服务移除仓库对象，并加以证明 | ADT | 删除 ADT ✅ | | 删除 ADT ✅ |
+| B10 | `core/lock` | 对象锁 | ADT+MCP | 读取 ADT ✅<br>释放 ADT ✅ | | 读取 ADT ✅<br>释放 ADT ✅ |
+
+- **B1**（`adt_validate_name`）：判一个名字在这里能不能用，只检查不创建；类另做语法与存在性检查。名字非法、已存在或命名空间不允许时，答案点名是哪一类问题。该版本没有创建校验资源时（如 8.16 的 `/oo/classes/validation`），答复以 `validatedBy: "existence"` 说明只做了存在性检查，不声称做过语法校验。
+- **B2**（`adt_ddic` `action=text_elements_get`, `action=text_elements_set`; `adt_object_delete`）：写读 `symbols`/`selections`/`headings` 三段文本元素，`type` 选 `PROG`/`CLAS`/`FUGR`，`language` 作为 `sap-language` 发给文本元素资源（实测 8.16 上同一对象的三种语言读回同一份池，资源只维护一份），超长文本自动补 `@MaxLength`；结果以回读为准。7.50 未公布文本元素资源，三项均经 in-system API（写空正文即清空该段），bridge 关闭时答 `E_CAPABILITY_DISABLED`（`service-inactive`）。【7.50 依据】无资源：7.50 的 discovery 未声明 `textelements/programs`
+- **B3**（`adt_object_create`）：创建对象并读回源码：`written.sha256Sent` 与 `sha256Read` 相等即内容一致。`transportRequest` 在 7.50 必须是请求号；名字已存在时答 `created: false`。源码类对象必须带 `writeSource`（`DDLS`、`DDLX`、`DCLS`、`SRVD`、`BDEF` 与 `CLAS` 都拒绝空源码），例外是 `CLAS` 的 `classCategory=behaviorPool`/`behaviorImplementation`，此时类声明由服务器按根实体写好，并按官方新建行为实现的向导默认加 `final` 与 `testclasses`（`final`、`testClasses` 可显式覆盖）。未声明的参数在进入处理函数之前被拒绝并点名。
+- **B4**（`adt_object_write`）：写入并读回；`activate` 一并激活，`check` 先跑语法检查，写完不残留锁。对象没有源码（创建时未带 `writeSource`）时其文档答 400；写入要显式给 `packageName`，否则答 `E_OBJECT_NOT_READY`。未声明的参数在进入处理函数之前被拒绝并点名。<br>传输请求：对象已在某个打开的请求里时只接受该请求（传别的答 `E_TRANSPORT_LOCKED` 并点名）；包会记录改动而未给请求时答 `E_TRANSPORT_REQUIRED` 并列出可选项。写入成功后，该请求在本会话内**绑定到该对象**（应答带 `armedTransport`），后续 `adt_object_patch`、`adt_object_create`、`adt_object_delete`、`adt_class_method`、`adt_any_object set`、`adt_ddic`（`text_elements_set`、`message_class_save`、`rap_handler_skeleton`）、`adt_refactor change_package`、`adt_edit_review undo` 在未显式给号时用它。绑定按「系统/类型:名字」隔离：新建另一个对象不继承前一个对象的号；每次使用前仍向传输组织器重新校验。
+- **B5**（`adt_object_patch`）：按 `fromLine`/`toLine`、字符范围或 `find`（`regex`、`occurrence`）替换，给 `replacements`、`changedLines` 与写后读回的哈希。
+- **B6**（`adt_object_check`）：跑语法与一致性检查，`reporter` 选报告器、`listReporters: true` 列可用报告器及其支持的类型；错误带行列与消息，行列取自消息自身的 `#start=` 片段（如 `[line 9, col 17]`）。报告器未公布或不覆盖对象类型时，在发请求前以 `E_INVALID_ARGUMENT` 拒绝并列出该报告器支持的类型，答复 `errors: 0` 只表示真的检查过。
+- **B7**（`adt_object_activate`）：提交对象并激活：`preaudit` 先跑预审，`forced` 允许带错误激活，`objects` 按依赖顺序传（叶子在前）。除 ADT 类型外还认 `SHLP`、`DYNP`（写 `程序/0100`）、`CUAD`（给程序名）、`SSFO`、`SSST`。判据是对象离开未激活清单且没有错误消息；存储为未激活的 SmartForm 没有可生成的激活版，答复会直说。`preaudit` 只跳过客户端预检，SAP 自身激活是整批事务：一批里有一项语法错误则整批不激活且全部列进 `remainingInactive`（实测 8.16）；`forced` 才是工作台的“仍然激活”，成功时回 `activated:true` 与 `forcedWithErrors:true` 并保留激活器报告的错误。
+- **B8**（`adt_inactive_list`）：列已保存未激活的对象（名称、类型、uri、用户与请求），`filter` 按名称子串过滤。清单按 SAP GUI 的样子给**全部**条目（同一账号可能多人共用，别人的条目会并列出现），其中本次运行创建/写入/删除/激活过的条目带 `changedByUs`（`operations`、`at`）：这个标记只存在于当前进程，重启即清空，避免把之后别人的改动算作本次的。`ours` 只依据带标记的条目给结论，`filter` 只影响显示、不影响该结论。
+- **B9**（`adt_object_delete`）：删除前把对象备份到系统临时目录，删 除后以对象文档与源码两处确认 404；`action=check` 只问可删性与引用（7.50 未公布该资源）。`cascade` 先删依赖它的对象，范围有上限。`purgeOrphan` 移除**已证明不存在**对象的悬空 `TADIR` 行（经 bridge 的 `TADIR.PURGE`），答复带 `purged` 与 `remaining`；返回码 0 但行还在不算删成功。8.16 实测：六行 `DELFLAG='X'` 的对象早已不存在，却一直让包删不掉，而且任何释放都不会清它们（`KORRNUM` 空、无 `E071` 行）。答复里的 `witness` 说明依据。7.50 上包删除答 `via: package-bridge`。
+- **B10**（`adt_lock` `action=list`, `action=gc_run`, `action=probe`）：`list` 列本服务器持有的锁，`gc_run` 释放（可给 `uri` 只放一个），`probe` 查某对象是否被锁并指出持有者。锁条目所属请求已不存在（`TK 117`）时答 `locked: true`、`kind: "lock-orphan"` 与那个请求号，`nextAction` 指向 `TLOCK`，不把这种情况说成“没锁”。
+
+## 3. 仓库、检索与上下文
+
+### 3.1 搜索
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| C1 | `repository/informationsystem/search` | 仓库快速搜索 | ADT | 读取 ADT ✅ | | 读取 ADT ✅ |
+| C2 | `features/repository/textsearch` | 本地源码文本搜索 | MCP | 读取 ADT ✅ | | 读取 ADT ✅ |
+
+- **C1**（`adt_search`）：按名称模式（`*`、`?`）查快速搜索，给名称、类型键、对象 URI 与包；`type`、`packageName`、`user` 收窄范围，`maxResults` 定条数，单次约 200 条封顶。
+- **C2**（`adt_text_search`）：按 `query` 正则逐个读候选源码并本地匹配，给行号与上下文行；`nameQuery`、`type`、`packageName` 选候选，`contextLines`、`maxMatches`、`maxObjects` 定范围；候选或匹配达上限时答复以 `stoppedAtLimit`、`truncated` 说明。
+
+### 3.2 仓库注册表与寻址
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| C3 | `sap/discovery` | 系统对象类型注册表 | ADT | 读取 ADT ✅ | | 读取 ADT ✅ |
+| C4 | `repository/informationsystem` | 仓库分面与虚拟文件夹 | ADT | 读取 ADT ✅ | | 读取 ADT ✅ |
+| C5 | `repository/informationsystem` | 读取仓库词表 | ADT | 读取 ADT ✅ | | 读取 ADT ✅ |
+| C6 | `sap/uri` | 对象 URI 与链接 | ADT+MCP | 读取 ADT ✅ | | 读取 ADT ✅ |
+| C7 | `repository/informationsystem/fullnamemapping` | 由对象 URI 反查仓库标识（包、对象类型、对象名） | ADT | 读取 ADT ✅ | | 读取 ADT ✅ |
+| C8 | `repository/nodepath` | 返回单个对象在仓库树中的位置 | ADT | 读取 ADT ✅ | | 读取 ADT ✅ |
+
+- **C3**（`adt_navigate` `action=object_types_list`）：给类型键、标签、类别、URI 模板与名称长度上限；`filter`、`capability`、`authorization` 过滤，答复另给 `capabilities` 与 `authorizations` 直方图，缺字段以 `absentFields` 点名。
+- **C4**（`adt_repository` `action=facets_get`, `action=property_values_get`, `action=virtual_folders_list`）：`facets_get` 列可分组维度，`property_values_get` 给某维度取值，`virtual_folders_list` 按 `query` 归组并给对象数；分面带 `preCondition` 时用错被 422 拒绝，7.50 未公布该集合。
+- **C5**（`adt_repository` `action=release_states_list`, `action=abap_language_versions_list`, `action=executable_object_types_list`, `action=transport_properties_get`, `action=generators_list`）：四张词表：`release_states_list`、`abap_language_versions_list`、`executable_object_types_list`、`generators_list`；7.50 只答前三张，`generators_list` 答 `E_CAPABILITY_MISSING`。`transport_properties_get` 不是词表：要给 `uri`，答该对象的传输状态，空文档表示未记录。
+- **C6**（`adt_object_uri`）：给 ADT URI 与 `adt://<系统>/<路径>` 链接，并读对象文档答 `exists` 与简短描述。
+- **C7**（`adt_repository` `action=full_name_get`）：由对象 URI 反查 TADIR 四字段与工作台类型键，也可传 `type`+`name`+`group`；`fullName` 与 `scope` 在服务端为空时不出现在答复里并附一句说明，映射不到时 `mapped: false`。
+- **C8**（`adt_repository` `action=nodepath_get`）：给对象在仓库树中的层级，每层带 URI、类型、名称、上级 URI 与类别。
+
+### 3.3 关键字文档
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| C9 | `docu/abap/langu` | ABAP 关键字文档（F1），以及 CDS/DCL 语言帮助 | ADT | 读取 ADT ✅ | | 读取 ADT ✅ |
+
+- **C9**（`adt_keyword_doc`）：`query` 选语句或关键字；各家族检索参数名不同：`abap` 用 `query`、`dcl` 用 `dclLanguageHelpId`、`ddl`/`ddla`/`ddlx` 用 `<家族>SearchWord` 与 `<家族>StatementName` 两个，工具按家族构造；`topic` 读上一答复列出的条目，`language` 省略时跟随会话。答复给文档页的标题与正文；`docuLanguage` 选语言族：`abap`（默认）、`dcl`、`ddl` 走 `docu/<族>/langu`，两个 release 都有；`ddla`、`ddlx`、`dras` 自 8.16 才有对应集合，7.50 答 404。对该版本未激活的文档服务，答复以 `reason: service-inactive` 归为 ➖。
+
+### 3.4 关系
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| C10 | - | 对象关系图 | ADT | 读取 ADT ✅ | | 读取 ADT ✅ |
+| C11 | - | 对象周围的关系网络 | ADT | 读取 ADT ✅ | | 读取 ADT ✅ |
+
+- **C10**（`adt_context` `action=relations_components_list`）：向对象 URI 发关系请求，答 `componentsResponse`，按关系类别列出组成项（对 `DDLS` 为空清单）；7.50 无该集合（404）。
+- **C11**（`adt_context` `action=relations_network_get`）：给上下文清单（`ENV` 为默认，`supportsComponents`/`supportsReferences` 逐个标注）与该对象的节点与边；7.50 无该集合（404）。
+
+### 3.5 分类
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| C12 | - | 对象分类，包括发布状态 | ADT | 读取 ADT ✅ | | 读取 ADT ✅ |
+
+- **C12**（`adt_context` `action=classification_get`）：给 `classifications` 文档（没有分类时清单为空），答复带原始 `body`。
+
+### 3.6 ABAP Doc 与 KTD
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| C13 | `documentation/ktd/documents` | 对象的 ABAP Doc 与 KTD 文本 | ADT | 读取 ADT ✅ | | 读取 ADT ✅ |
+
+- **C13**（`adt_context` `action=documentation_get`）：答 `via` 与文本：`via: abap-doc-comments` 是从源码的 `"!` 注释拼出的 ABAP Doc，`via: ktd` 是对象的长文本，`via: none` 表示两者都没有（答复同时提示读源码里的普通注释）。
+
+### 3.7 权限对象
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| C14 | `aps/iam` | 授权对象、字段与 SU24/SU22 缺省 | ADT | 读取 ADT ✅ | | 读取 ADT ✅ |
+
+- **C14**（`adt_context` `action=authorization_get`）：`kind` 选 `object`/`field`/`default`/`external`：`object` 给授权对象的字段与活动码，`field` 给该字段的域、检查表与输出长度，`default` 给 SU24 缺省所需的对象，`external` 给 SU22 的活动与检查指示；7.50 无此集合（`E_CAPABILITY_MISSING`）。
+
+## 4. 源码对象
+
+### 4.1 读取
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| D1 | `domain/object` | 仓库对象文档 | ADT | 读取 ADT ✅ | | 读取 ADT ✅ |
+| D2 | `domain/object` | 一次应答中的元数据、源码、大纲与未激活状态 | ADT+MCP | 读取 ADT ✅ | | 读取 ADT ✅ |
+| D3 | `domain/object` | 对象源码的单个版本 | ADT | 读取 ADT ✅ | | 读取 ADT ✅ |
+| D4 | `domain/object` | 符号列表，可选取自官方结构文档 | ADT+MCP | 读取 ADT ✅ | | 读取 ADT ✅ |
+| D5 | - | 类型层级 | ADT | 读取 ADT ✅ | | 读取 ADT ✅ |
+| D6 | `domain/object` | 按位置或全名获取元素信息 | ADT | 读取 ADT ✅ | | 读取 ADT ✅ |
+| D7 | `domain/object` | 使用位置引用，可选含代码片段 | ADT | 读取 ADT ✅ | | 读取 ADT ✅ |
+| D8 | `domain/object` | 版本历史与逐行差异 | ADT | 读取 ADT ✅ | | 读取 ADT ✅ |
+| D9 | `domain/object` | 工作台所见的文件，使用官方 AFF 名称 | ADT | 读取 ADT ✅ | | 读取 ADT ✅ |
+| D10 | `domain/object` | 单个 AFF 文件，分页读取 | ADT | 读取 ADT ✅ | | 读取 ADT ✅ |
+| D11 | `domain/object` | 服务器驱动对象所链接的模式与表单配置 | ADT | 读取 ADT ✅ | | 读取 ADT ✅ |
+| D12 | `domain/object` | 任意已注册的对象类型 | ADT | 解析 ADT ✅<br>读取 ADT ✅<br>修改 ADT ✅<br>删除 ADT ✅ | | 解析 ADT ✅<br>读取 ADT ✅<br>修改 ADT ✅<br>删除 ADT ✅ |
+
+- **D1**（`adt_object_meta`）：给名称、类型键、描述、语言、负责人、包、创建与修改的时间与人、版本状态与 relation 链接；对象不存在答 `E_NOT_FOUND` 并给出拼接的 URI。
+- **D2**（`adt_object_bundle`）：一次取回元数据、源码与大纲，另带 `lineCount`、`sha256` 与 `inactive`；`includeSource`、`includeOutline` 控制后两份是否读取。`inactive` 按名字**加类型**归属判定（同名不同类型不算），未激活清单读不到时为 `null` 并在答复里说明，不按“已激活”作答。
+- **D3**（`adt_object_read`）：按 `version`（`active`/`inactive`/`workingArea`）读源码，`member` 收窄到一个方法，`include` 读类的包含；`offset`/`limit` 分页，超出字节预算报错而不是静默截断。
+- **D4**（`adt_outline`）：列源码里的符号与行号，`structure: true` 改用对象结构资源（带嵌套、可见性与描述），`maxSymbols` 限条数。本地解析按语句读声明：链式 `TYPES:`/`DATA:` 的每一项都是一个符号，`BEGIN OF` 与 `END OF` 之间的分量不算，`DATA(...)` 按括号里的名字记一条。
+- **D5**（`adt_codeintel` `action=type_hierarchy_get`）：在 `type`+`name`+`line`+`column` 上取类型层级，`direction` 选 full/super/sub，`depth` 限层数；7.50 忽略后两者返回整棵树。
+- **D6**（`adt_element_info`）：按 `fullName` 或位置读元素的类型与属性（数据类型、长度、数据元素、四档标签、文档与链接），表字段用 `表.字段`。方法参数与字典字段的所属表在 `members` 里分组给出，每组带自己的名字、类型与属性，不与元素自身的属性混在一起。
+- **D7**（`adt_where_used`）：列引用位置，`maxResults` 限条数（服务端也截断，答复带 `capped`），每条给 URI、包与用法；`snippets: true` 取代码片段，`maxSnippets` 限条数；服务端不提供片段时答复以 `snippetNote` 说明。
+- **D8**（`adt_versions` `action=list`, `action=content_get`, `action=diff_get`, `adt_diff`）：`list` 给某 `part` 的版本清单，`content` 取某版正文（`maxLines`，默认 400 行，被截断时答复带 `nextAction` 告知用多少行可读全），`diff_get` 给 `version` 与 `against`，省略 `against` 则与**活动版本**比；`adt_diff` 比活动与未激活版本，给两侧 sha 与逐行差异。`part` 只接受对象公布的那几个，传别的会拒并列出可用的。版本正文按该 part 的存储形态作答；它与 `adt_object_read` 的 `source/main` 规范化视图在大小写与空行上可能不同，不代表内容变更。版本号按清单原样给出，**不可用编号猜新旧**，判断时间只看 `updatedAt`；它也不是 `VRSD-VERSNO` 的编号。
+- **D9**（`adt_aff` `action=files_list`）：列 AFF 文件集（`affName`、主文件、可读性、语言分片）。一次请求问**对象**是否存在并给出 `exists`/`existsVia`，因为 `readable` 说的是本服务器能读哪种文件，不是对象在不在；`probe: true` 时再逐文件给 `exists` 与 HTTP 状态。
+- **D10**（`adt_aff` `action=read`）：读一个 AFF 文件，给 `lineRange`/`totalLines`/`truncated`、字节数与 sha；短名可用，未声明的名字以 `E_INVALID_ARGUMENT` 拒绝并列出全部 AFF 名。
+- **D11**（`adt_aff` `action=specification_get`）：给服务器驱动对象的 JSON 模式与表单配置；普通对象答 `jsonSchema: null`，并逐文件给存在性与媒体类型。
+- **D12**（`adt_any_object` `action=resolve`, `action=get`, `action=set`, `action=delete`）：`resolve` 给标签、寻址方式、URI 模板、媒体类型与名称长度上限；`get` 给文档原文；`set` 写并激活，且必须给 `packageName`，因为 `policy.writePackages` 按它校验；`delete` 以对象文档与源码两处确认消失。`vit` 地址只对部分类型作答（其余类型答 `uriMappingError`），因此不作存在性依据。
+
+### 4.2 重构与代码导航
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| D13 | `refactorings` | 符号重命名，覆盖所有受影响对象，逐范围验证 | ADT | 修改 ADT ✅ | | 修改 ADT ✅ |
+| D14 | `refactorings` | 包变更 | ADT | 修改 ADT ✅ | | 修改 ADT ✅ |
+| D15 | `abapsource/occurencemarkers` | 源码位置上符号的全部出现 | ADT | 读取 ADT ✅ | | 读取 ADT ✅ |
+| D16 | `abapsource/codecompletion/proposal` | 光标位置的补全建议 | ADT | 读取 ADT ✅ | | 读取 ADT ✅ |
+| D17 | `navigation/target` | 源码位置处的跳转定义 | ADT | 读取 ADT ✅ | | 读取 ADT ✅ |
+
+- **D13**（`adt_refactor` `action=rename`）：在 `type`+`name`+`line`+`column` 上给 `newName` 重命名，`preview` 只给计划；执行后逐范围读回验证。
+- **D14**（`adt_refactor` `action=move`）：迁包：`evaluate`/`preview` 给变更文档，执行需 `transportRequest`（`$TMP` 除外），以对象 `packageRef` 验证落点。
+- **D15**（`adt_codeintel` `action=occurrences_get`）：给符号的全部出现（声明、读取、写入）与行列范围；列号按 0 基换算。
+- **D16**（`adt_codeintel` `action=completion_get`）：给光标位置的补全候选及其种类与可见性。
+- **D17**（`adt_codeintel` `action=definition_get`）：给引用处的目标对象与源码位置；没有目标时答 `E_NOT_FOUND`。
+
+### 4.3 包含文件与方法
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| D18 | `oo/classes` | ABAP 类（`CLAS/OC`）包含文件 | ADT | 读取 ADT ✅<br>修改 ADT ✅ | | 读取 ADT ✅<br>修改 ADT ✅ |
+| D19 | `oo/classes` | ABAP 类方法（`CLAS/OC`）声明 | ADT | 创建 ADT ✅<br>读取 ADT ✅<br>修改 ADT ✅<br>删除 ADT ✅ | | 创建 ADT ✅<br>读取 ADT ✅<br>修改 ADT ✅<br>删除 ADT ✅ |
+
+- **D18**（`adt_object_read`, `adt_object_write`）：读写的类包含：`definitions`、`implementations`、`macros`、`testclasses`、`localtypes`；未声明的包含名按名字拒绝并列出该对象的全部包含。
+- **D19**（`adt_class_method` `action=list`, `action=create`, `action=update`, `action=delete`）：`list` 给方法名、段、签名与行号；`create` 声明并追加实现桩；`update` 换签名；`delete` 同时移除声明与实现。
+
+### 4.4 函数组与函数模块
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| D20 | `functions/groups` | 函数组与函数模块源码（`FUGR/F`） | ADT | 创建 ADT ✅<br>读取 ADT ✅<br>修改 ADT ✅<br>删除 ADT ✅ | | 创建 ADT ✅<br>读取 ADT ✅<br>修改 ADT ✅<br>删除 ADT ✅ |
+
+- **D20**（`adt_function` `action=group_get`, `action=module_get`, `action=include_list`; `adt_object_create`, `adt_object_write`, `adt_object_delete`）：`group_get`/`module_get`/`include_list` 读函数组与模块，建改删走 `adt_object_create`/`write`/`delete`；模块源码必须是 ADT 内联签名，注释块式的 Local Interface 会被拒。
+
+## 5. 字典
+
+### 5.1 表（TABL/DT）
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| E1 | `ddic/tables` | 表（`TABL/DT`） | ADT+Bridge | 创建 ADT ➖ / Bridge ✅<br>读取 ADT ✅<br>修改 ADT ➖ / Bridge ✅<br>删除 ADT ✅ | | 创建 ADT ✅<br>读取 ADT ✅<br>修改 ADT ✅<br>删除 ADT ✅ |
+| E2 | `ddic/db/settings` | 表（`TABL/DT`）技术设置 | ADT+Bridge | 读取 ADT ➖ / Bridge ✅ | | 读取 ADT ✅ |
+
+- **E1**（`adt_ddic` `action=table_fields_get`; `adt_object_create`, `adt_object_write`, `adt_object_delete`）：`table_fields_get` 给字段与键标记；名字指的不是表或结构时，答复会说明它实际是什么类型，而不是只答「不存在」。`adt_object_create`/`write`/`delete` 建改删表；8.16 要按骨架给出的注记补 `not null` 再写入，才能激活。7.50 无表对象集合：建与改写经字典，建出来的表直接是活动版，删走删除服务。【7.50 依据】无资源：7.50 的 discovery 未声明 `ddic/tables`
+- **E2**（`adt_ddic` `action=table_settings_get`）：读数据类、大小类别与日志标记；只读，不提供写入。7.50 无表设置集合，读取取自 `DD09L` 与 `DD02L`。【7.50 依据】无资源：7.50 的 discovery 未声明 `ddic/db/settings`
+
+### 5.2 结构（TABL/DS）
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| E3 | `ddic/structures` | 结构（`TABL/DS`） | ADT | 创建 ADT ✅<br>读取 ADT ✅<br>修改 ADT ✅<br>删除 ADT ✅ | | 创建 ADT ✅<br>读取 ADT ✅<br>修改 ADT ✅<br>删除 ADT ✅ |
+
+- **E3**（`adt_ddic` `action=structure_fields_get`; `adt_object_create`, `adt_object_write`, `adt_object_delete`）：`structure_fields_get` 给字段与键标记；创建用 `STRU`，先读骨架再写（骨架关键字随版本不同）。
+
+### 5.3 数据元素（DTEL/DE）
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| E4 | `ddic/dataelements` | 数据元素（`DTEL/DE`） | ADT | 创建 ADT ✅<br>读取 ADT ✅<br>修改 ADT ✅<br>删除 ADT ✅ | | 创建 ADT ✅<br>读取 ADT ✅<br>修改 ADT ✅<br>删除 ADT ✅ |
+
+- **E4**（`adt_ddic` `action=dtel_get`; `adt_object_create`, `adt_object_write`, `adt_object_delete`）：`dtel_get` 给类型、长度与四档标签；创建传 XML 文档，传 DDL 文本会被 400 拒绝。
+
+### 5.4 域（DOMA/DD）
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| E5 | `ddic/domains` | 域（`DOMA/DD`） | ADT+Bridge | 创建 ADT ➖ / Bridge ✅<br>读取 ADT ➖ / Bridge ✅<br>删除 ADT ➖ / Bridge ✅ | | 创建 ADT ✅<br>读取 ADT ✅<br>修改 ADT ✅<br>删除 ADT ✅ |
+
+- **E5**（`adt_ddic` `action=domain_get`; `adt_object_create`, `adt_object_write`, `adt_object_delete`）：`domain_get` 给数据类型、长度与固定值；创建与修改按骨架写入并激活（8.16 `via: adt`，7.50 `via: bridge`）。7.50 无域集合，读、建、删经字典：建完对象只有未激活版，要跟一次 `adt_object_activate` 才可读（实测：建完 `domain_get` 答 `E_NOT_FOUND`，激活后读到固定值）。【7.50 依据】无资源：7.50 的 discovery 未声明 `ddic/domains`
+
+### 5.5 表类型（TTYP/DA）
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| E6 | `ddic/tabletypes` | 表类型（`TTYP/DA`） | ADT+Bridge | 创建 ADT ➖ / Bridge ✅<br>读取 ADT ➖ / Bridge ✅<br>删除 ADT ➖ / Bridge ✅ | | 创建 ADT ✅<br>读取 ADT ✅<br>删除 ADT ✅ |
+
+- **E6**（`adt_ddic` `action=table_type_get`; `adt_object_create`, `adt_object_delete`）：`table_type_get` 给行类型、访问方式与键定义；`accessType` 随创建文档写入。8.16 创建随即激活；7.50 无表类型集合，读、建、删经字典，建出的只有未激活版，要跟一次 `adt_object_activate`。【7.50 依据】无资源：7.50 的 discovery 未声明 `ddic/tabletypes`
+
+### 5.6 锁对象（ENQU/DL）
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| E7 | `ddic/lockobjects/sources` | 锁对象（`ENQU/DL`） | ADT+Bridge | 创建 ADT ➖ / Bridge ✅<br>读取 ADT ➖ / Bridge ✅<br>删除 ADT ➖ / Bridge ✅ | | 创建 ADT ✅<br>读取 ADT ✅<br>删除 ADT ✅ |
+
+- **E7**（`adt_ddic` `action=lock_object_get`, `action=lock_object_create`, `action=lock_object_delete`, `action=lock_object_modes_list`）：`lock_object_get` 读抬头与键参数，`lock_object_create` 只建（`primaryTable`、`lockMode`、`parameters`、`secondaryTables`、`allowRfc`），`lock_object_delete` 删，`lock_object_modes_list` 给 11 种模式取值。主表默认取键字段作锁参数；SAP 表不能作主表，会以拒绝作答。删除总会做权限检查，所以 `authorizationChecked` 恒为 `true`。7.50 无锁对象集合，三项均经字典，建出来的锁对象直接可用。8.16 的建走发布自己的资源（约需数分钟，ENQU 生成器在请求里跑）；`via: "dictionary"` 改走 `DDIF_ENQU_PUT` 加 ADT 激活，实测约 2 秒，交出同一个可读定义。读与删走 ADT：标准锁对象的文档秒级返回，本服务器建出的对象其文档 `GET` 在 8.16 不答复，读取在 8 秒后回落到 `DDIF_ENQU_GET`；`DELETE` 删完后读回 404。**本工具不提供修改**：同名对象已存在时 `lock_object_create` 以 `E_UNSUPPORTED` 拒绝（按 `DD25L` 抬头探测判定），要改就先删再建，或用 `adt_object_write type=ENQU` 改文档。原因是写入无法读回验证：本服务器建出的锁对象，其文档 `GET`/`LOCK` 在 8.16 上不答复，而同一集合里其他用户建的对象可以正常读取，故不提供 `PUT`。【7.50 依据】无资源：7.50 的 discovery 未声明 `ddic/lockobjects/sources`
+
+### 5.7 搜索帮助
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| E8 | - | 搜索帮助 | ADT+Bridge | 创建 ADT ➖ / Bridge ✅<br>读取 ADT ➖ / Bridge ✅<br>修改 ADT ➖ / Bridge ✅ | | 创建 ADT ➖ / Bridge ✅<br>读取 ADT ✅<br>修改 ADT ➖ / Bridge ✅ |
+
+- **E8**（`adt_ddic` `action=search_help_get`, `action=search_help_save`, `action=search_help_delete`; `adt_object_activate`）：`search_help_get` 读抬头、文本、参数与包含的帮助；`search_help_save` 建或改（`selectionMethod`、`helpParameters`、`textTable`、`exitFunction`、`hotkey`，`create` 决定是否新登记），默认在同一次调用里激活，`activate:false` 时留给 `adt_object_activate type=SHLP`；`search_help_delete` 删，`adt_object_delete type=SHLP` 等价。`CLNT` 与 `LANG` 类型的参数写不进去。激活后读回是活动版；`activate:false` 时只有未激活版。7.50 的读由 bridge 经 in-system API 提供；8.16 的读走数据预览（`DD30L`/`DD32P`/`DD33V`/`DD31V`）。discovery 里没有任何 `ddic/searchhelps` 集合（按 `ddic/search` 与 `shlp` 过滤均为 0 条，只有 APS/IAM 的 `suso/searchhelp`），官方 ADT 客户端也没有搜索帮助编辑器，所以建、改、删都只有 DDIF 词典 API 一条路，两版都由 bridge 完成。【7.50 依据】无资源：7.50 与 8.16 都没有任何搜索帮助集合，定义只能走 DDIF
+
+### 5.8 消息类（MSAG/N）
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| E9 | `messageclass` | 消息类（`MSAG/N`） | ADT | 创建 ADT ✅<br>读取 ADT ✅<br>修改 ADT ✅<br>删除 ADT ✅ | | 创建 ADT ✅<br>读取 ADT ✅<br>修改 ADT ✅<br>删除 ADT ✅ |
+
+- **E9**（`adt_ddic` `action=message_class_get`, `action=message_class_save`, `action=message_class_delete`, `action=message_class_longtext_get`; `adt_object_create`）：`message_class_get`/`save`/`delete` 读写消息类，`messages` 按号 upsert，`deletedMessages` 删号，`message_class_longtext` 读某条长文本。
+
+## 6. CDS、RAP 与服务
+
+### 6.1 数据定义（DDLS/DF）
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| F1 | `ddic/ddl/sources` | 数据定义（`DDLS/DF`） | ADT | 创建 ADT ✅<br>读取 ADT ✅<br>修改 ADT ✅<br>删除 ADT ✅ | | 创建 ADT ✅<br>读取 ADT ✅<br>修改 ADT ✅<br>删除 ADT ✅ |
+| F2 | `ddic/ddl/dependencies` | CDS 依赖图（`DDLS/DF`） | ADT | 创建 ADT ✅<br>读取 ADT ✅<br>修改 ADT ✅<br>删除 ADT ✅ | | 创建 ADT ✅<br>读取 ADT ✅<br>修改 ADT ✅<br>删除 ADT ✅ |
+| F3 | `ddic/ddl/elementinfo` | CDS 字段信息（`DDLS/DF`） | ADT | 创建 ADT ✅<br>读取 ADT ✅<br>修改 ADT ✅<br>删除 ADT ✅ | | 创建 ADT ✅<br>读取 ADT ✅<br>修改 ADT ✅<br>删除 ADT ✅ |
+| F4 | `ddic/ddl/validation` | 数据定义校验（`DDLS/DF`） | ADT | 校验 ADT ✅<br>检查 ADT ➖ | | 校验 ADT ✅<br>检查 ADT ✅ |
+| F5 | `aunit/dbtestdoubles/cds` | CDS 测试替身（`DDLS/DF`） | ADT | 创建 ADT ➖<br>读取 ADT ➖<br>修改 ADT ➖<br>删除 ADT ➖ | | 创建 ADT ✅<br>读取 ADT ✅<br>修改 ADT ✅<br>删除 ADT ✅ |
+
+- **F1**（`adt_object_create`, `adt_object_read`, `adt_object_write`, `adt_object_delete`; `adt_ddic` `action=ddl_create_statements_get`）：`adt_object_create`/`read`/`write`/`delete` 完成 DDL 源全流程；`adt_ddic action=ddl_create_statements_get` 按源生成建视图 SQL（8.16 带 `statementType`，7.50 给 `type: VIEW/DV`）。实体名可与 DDL 源名不同，写 DCL 时用实体名。
+- **F2**（`adt_cds` `action=dependencies_get`）：`adt_cds action=dependencies_get` 读依赖图，每条带 `depth`（1 为视图自己直接读的实体），答复另给 `direct` 计数；`withAssociations` 跟随关联，`dependencyLevel` 定深度；8.16 另给 `dbExists` 与 `acState`，其文档里 `RELATED_OBJECTS_TREE` 一节的节点不带 `RELATION`，不是读依赖，不出现在清单里。
+- **F3**（`adt_cds` `action=element_get`）：`adt_cds action=element_get` 按 `VIEW.FIELD` 读类型、长度与四档标签；字段不暴露时答 `found: false`，表达式字段无 `ddicDataElement`；嵌套分量（如字段所属的表）在 `members` 里单独给出。
+- **F4**（`adt_cds` `action=ddl_validation_check`, `action=migration_check`）：`adt_cds action=ddl_validation_check` 必须传 `packageName` 与 `description`（缺 `packageName` 在发请求前拒绝并说明 `$TMP` 免请求），答名称是否可用（`usable`、`severity`）；`action=migration_check` 检查 DDIC 视图能否改成视图实体（7.50 无此服务）。**7.50 的「检查」没有桥可接**：DDLS 的检查与解析入口在 `CL_DD_DDL_HANDLER`（`CHECK`、`GET_OBJDEF_FROM_SRC`）和 `CL_DD_DDL_VIEW`（`CHECK`）里，这两个类 37 与 47 个方法中没有一个 public，桥在系统内也调不到；唯一 public 的路是激活（`ACTIVATE`），而激活会写对象，不满足「检查不写入」。【7.50 依据】无资源：7.50 声明了 `ddic/ddl/validation`，但没有 `ddic/ddl/migration/*`，迁移检查没有可调用的服务；DDLS 检查也没有 public 的系统入口
+- **F5**（`adt_cds` `action=test_dependencies_get`, `action=test_fields_get`, `action=test_validation_check`, `action=test_cases_list`）：`adt_cds action=test_dependencies_get`/`test_fields_get`/`test_validation_check`/`test_cases_list` 给测试替身的依赖、字段与建议用例；`test_fields_get` 把关联（`type=NODE` 或点号开头的名字）与列分开，`count` 只算列，关联在 `associations` 里；`keyFlag` 取服务自身 `KEYFIELD`，不是字典键。【7.50 依据】无资源：7.50 的 discovery 未声明 `aunit/dbtestdoubles/cds`
+
+### 6.2 访问控制定义（DCLS/DL）
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| F6 | `acm/dcl/sources` | 访问控制定义（`DCLS/DL`） | ADT | 创建 ADT ✅<br>读取 ADT ✅<br>修改 ADT ✅<br>删除 ADT ✅ | | 创建 ADT ✅<br>读取 ADT ✅<br>修改 ADT ✅<br>删除 ADT ✅ |
+
+- **F6**（`adt_cds` `action=dcl_get`; `adt_object_create`, `adt_object_read`, `adt_object_write`, `adt_object_delete`）：`adt_cds action=dcl_get` 读源码，`adt_object_create`/`read`/`write`/`delete` 建读改写删；授权对象是视图实体名；7.50 的 `@MappingRole: true` 必须带 `aspect pfcg_auth(...)`。
+
+### 6.3 元数据扩展（DDLX/EX）
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| F7 | `ddic/ddlx/sources` | CDS 元数据扩展（`DDLX/EX`） | ADT | 创建 ADT ➖<br>读取 ADT ➖<br>修改 ADT ➖<br>删除 ADT ➖ | | 创建 ADT ✅<br>读取 ADT ✅<br>修改 ADT ✅<br>删除 ADT ✅ |
+
+- **F7**（`adt_cds` `action=ddlx_get`; `adt_object_create`, `adt_object_read`, `adt_object_write`, `adt_object_delete`）：`adt_cds action=ddlx_get` 读源码，`adt_object_create`/`read`/`write`/`delete` 建读改写删；基础视图需 `@Metadata.allowExtensions: true`，扩展至少要有一条注解（`SDDIC_ADT_DDLX 014`/`065`）。【7.50 依据】无资源：7.50 的 discovery 未声明 `ddic/ddlx/sources`
+
+### 6.4 服务定义（SRVD/SRV）
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| F8 | `ddic/srvd/sources` | 服务定义（`SRVD/SRV`） | ADT | 创建 ADT ➖<br>读取 ADT ➖<br>修改 ADT ➖<br>删除 ADT ➖ | | 创建 ADT ✅<br>读取 ADT ✅<br>修改 ADT ✅<br>删除 ADT ✅ |
+
+- **F8**（`adt_cds` `action=srvd_get`; `adt_object_create`, `adt_object_read`, `adt_object_write`, `adt_object_delete`）：`adt_cds action=srvd_get` 读源码，`adt_object_create`/`read`/`write`/`delete` 建读改写删；同一实体重复 expose 带警告 `SDDIC_ADT_SRVD 010`，扩展（DDLX）不能作为暴露对象（`004`）。【7.50 依据】无资源：7.50 的 discovery 未声明 `ddic/srvd/sources`
+
+### 6.5 行为定义（BDEF/BDO）
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| F9 | `bo/behaviordefinitions` | 行为定义（`BDEF/BDO`） | ADT | 创建 ADT ➖<br>读取 ADT ➖<br>修改 ADT ➖<br>删除 ADT ➖<br>校验 ADT ➖ | | 创建 ADT ✅<br>读取 ADT ✅<br>修改 ADT ✅<br>删除 ADT ✅<br>校验 ADT ✅ |
+| F10 | `bo/behaviordefinitions` | 行为池的 RAP 处理器骨架（`BDEF/BDO`） | ADT+MCP | 创建 ADT ➖<br>读取 ADT ➖<br>修改 ADT ➖<br>删除 ADT ➖ | | 创建 ADT ✅<br>读取 ADT ✅<br>修改 ADT ✅<br>删除 ADT ✅ |
+
+- **F9**（`adt_cds` `action=rap_bo_structure_get`, `action=bdef_validation_check`; `adt_object_create`, `adt_object_write`, `adt_object_delete`）：`adt_cds action=rap_bo_structure_get` 读实体与允许的操作，`adt_object_create`/`write`/`delete` 建改删；`bdef_validation_check` 把已保存的源码 POST 到 `bo/behaviordefinitions/validation` 并原样报告应答，因为新建 BDEF 的激活无论源码怎么写都答 `Type "<自身名字>" is unknown`；它要求发布该集合的版本（7.50 答 `E_CAPABILITY_MISSING`）。BDEF 名必须等于根视图实体名，`managed` 块需 `persistent table` 与 `lock master`。`operations` 只列启用的标准操作（`create`/`update`/`delete`/`read`/`lock`/`authorization_get`）。【7.50 依据】无资源、也无桥可接：7.50 的 discovery 未声明 `bo/behaviordefinitions`，而行为定义是该版本内核没有的对象类型，系统内同样没有可调用的东西。
+- **F10**（`adt_cds` `action=rap_handler_skeleton_create`; `adt_object_create`）：`adt_object_create classCategory=behaviorPool behaviorDefinition=<BDEF>` 写 `FOR BEHAVIOR OF` 类，`action=rap_handler_skeleton_create` 生成 `lhc_*` 并激活；`pool`、`dryRun`、`transportRequest` 可调，`pool` 省略时取 BDEF 自己写的实现类，该类名可以带命名空间。【7.50 依据】无资源、也无桥可接：7.50 的 discovery 未声明 `bo/behaviordefinitions`，而行为定义是该版本内核没有的对象类型，系统内同样没有可调用的东西。
+
+### 6.6 注解定义（DDLA/ADF）
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| F11 | `ddic/ddla/sources` | CDS 注解定义（`DDLA/ADF`） | ADT+Bridge | 读取 ADT ➖ / Bridge ✅ | | 读取 ADT ✅ |
+
+- **F11**（`adt_ddic` `action=annotation_definition_get`）：`annotation_definition_get` 读定义源码、描述与 `DDLA_RT_HEADER` 生成的运行期元素。**写删不提供**：ADT 创建资源要求 `S_DDLACRUD`，字典持久化类在 8.16 已不存在，没有一条路对所有用户可用；定义请在 Eclipse 中创建。【7.50 依据】无资源：7.50 的 discovery 未声明 `ddic/ddla/sources`
+
+### 6.7 服务绑定（SRVB/SVB）
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| F12 | `businessservices/bindings` | 服务绑定（`SRVB/SVB`）类型 | ADT | 读取 ADT ➖ | | 读取 ADT ✅ |
+| F13 | `businessservices` | 服务绑定（`SRVB/SVB`）发布 | ADT | 创建 ADT ➖<br>读取 ADT ➖<br>删除 ADT ➖ | | 创建 ADT ✅<br>读取 ADT ✅<br>删除 ADT ✅ |
+
+- **F12**（`adt_cds` `action=srvb_types_list`）：读 `srvb_types_list`，给绑定类型清单（`INA`、OData V2/V4、`SQL`）；7.50 未公布该集合，答 404，其对象类型注册表里也没有 `SRV*` 类型。【7.50 依据】无资源：7.50 的 discovery 未声明 `businessservices/bindings`
+- **F13**（`adt_release_service` `action=publish`, `action=unpublish`）：`publish`/`unpublish` 发布与撤销发布：`bindingType` 选 OData V2/V4，`serviceName`/`serviceVersion` 覆盖服务名；删除绑定会先撤销发布并清 `IWSG`/`IWOM` 行；客户端类别为 Customizing Client 时 OData V4 被 `RAP_SERVICES_ADT 021` 拒绝（OData V2 不受此限）。【7.50 依据】无资源：7.50 的 discovery 未声明 `businessservices`
+
+## 7. 增强
+
+本章按 ADT discovery 公布的增强集合逐项记录。一个集合对应一条能力，集合在本版本是否可用写在该能力
+自己的版本格与项目符号里；`7.54` 列未测，全部留空。
+
+### 7.1 增强点（ENHS）
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| G1 | `enhancements/enhsxsb` | BAdI 定义（`ENHS`） | ADT+Bridge | 创建 ADT ➖ / Bridge ✅<br>读取 ADT ✅ | | 创建 ADT ✅<br>读取 ADT ✅<br>修改 ADT ✅<br>删除 ADT ✅ |
+| G2 | `enhancements/enhsxs` | 增强点（`ENHS`） | ADT+Bridge | 创建 ADT ➖ / Bridge ✅<br>读取 ADT ✅ | | 创建 ADT ✅<br>读取 ADT ✅<br>删除 ADT ✅ |
+| G3 | `enhancements/enhsxs` | 增强点的内容守卫（`ENHS`） | ADT+Bridge | 删除 ADT ✅ / Bridge ✅ | | 删除 ADT ✅ |
+
+- **G1**（`adt_enhancement` `action=badi_definition_list`, `action=badi_definition_create`, `action=badi_definition_update`, `action=badi_definition_delete`）：`badi_definition_list` 列出增强点里的 BAdI 定义；`badi_definition_create`/`badi_definition_update`/`badi_definition_delete` 建改删定义，参数 `name`、`spot`、`interface`、`singleUse`、`defaultClass`。接口带 `EXPORTING`/`RETURNING` 时必须是 single-use。删除顺序是先实现、再定义、最后增强点；删不掉时答复给系统原话。BAdI 定义的读走 ADT；7.50 的创建经增强框架，接口必须包含 `IF_BADI_INTERFACE`（实测：`IF_SERIALIZABLE_OBJECT` 被框架接受但增强点不列出它，`IF_EX_ME_PROCESS_PO_CUST` 成立）。`enhsxsb/validation` 在 discovery 里存在，但 0 个 GET、0 个 POST，没有可调用的校验动作。SE19 经典 BAdI 实现没有 ADT 集合，官方客户端也没有入口，本章不含它。【7.50 依据】无资源：7.50 的 discovery 未声明 `enhancements/enhsxsb`
+- **G2**（`adt_enhancement` `action=spot_list`, `action=spot_get`, `action=spot_create`, `action=spot_update`, `action=spot_delete`）：参数 `name`、`packageName`、`shortText`、`transportRequest`；建在可传输包时要带请求（作为 `?corrNr=`），删除只对内容为空的点生效。创建与删除都以读回为准，删除答复给 `via` 与 `verifiedBy`。`spot_list` 只列 ADT 能服务的 `ENHS/XSB`；`name` 匹配不到时以 `E_NOT_FOUND` 拒绝。7.50 无增强点集合，建、改、删经增强框架：建完即激活（`ZATLAS_SPOT1` 实测 create/shorttext/save/activate/unlock 全 0），删除只对内容为空的点生效；`spot_get` 对 HOOK_DEF 类点被 7.50 后端以 500 拒绝（该技术在该版本尚未支持）。`enhsxs/validation` 同样只有路径而没有可调用操作（0 个 GET、0 个 POST）；`enhsxsb/search` 也是 0 / 0，它是 `spot_list` 的实现路径，不单独暴露成动作。【7.50 依据】无资源：7.50 的 discovery 未声明 `enhancements/enhsxs`；ADT 文档 POST 在该版本触发 `CL_ENH_ADT_ENHS_OBJ_PERSIST` 断言失败，建改删改走增强框架
+- **G3**（`adt_enhancement` `action=spot_delete`, `action=implementation_delete`）：先用删除服务或对象文档判断内容是否为空：含 BAdI 定义或插件的对象以 `E_UNSUPPORTED` 拒绝，并指出先删内部对象。8.16 的删实现与删点都经 ADT（`implementation_delete`、`spot_delete` 与 `badi_definition_delete` 走同一条对象文档路线）；7.50 的删实现经 ADT 的 `enhoxh` 文档，删点经增强框架（`ZATLAS_SPOT1` 实测七步 subrc 全 0，`via: framework`）。
+
+### 7.2 增强实现（ENHO）
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| G4 | `enhancements/enhoxh` | BAdI 实现（`ENHO`） | ADT+Bridge | 创建 ADT ➖ / Bridge ✅<br>读取 ADT ✅<br>修改 ADT ✅<br>删除 ADT ✅ | | 创建 ADT ✅<br>读取 ADT ✅<br>修改 ADT ✅<br>删除 ADT ✅ |
+| G5 | `enhancements/enhoxhh` | 隐式增强钩子（`ENHO`） | ADT+Bridge | 创建 ADT ➖ / Bridge ✅<br>读取 ADT ➖ / Bridge ✅<br>修改 ADT ➖ / Bridge ✅<br>删除 ADT ✅ | | 创建 ADT ✅<br>读取 ADT ✅<br>修改 ADT ✅<br>删除 ADT ✅ |
+
+- **G4**（`adt_enhancement` `action=implementation_list`, `action=implementation_get`, `action=implementation_create`, `action=implementation_update`, `action=implementation_delete`）：`implementation_create` 建实现并生成类，`implementation_list`/`implementation_get` 读，`implementation_update` 改 `active` 与绑定类，`implementation_delete` 删；8.16 走 `enhoxhb`、7.50 走 `enhoxh`。增强实现的读走 ADT。实现所在的集合随版本迁移：7.50 的 BAdI 实现在 `enhoxh`，8.16 起在 `enhoxhb`；两个集合的 `validation` 都是 0 个 GET、0 个 POST，没有独立的校验动作。8.16 的建、改、删都经 ADT：`implementation_create`（`enhoxhb` + 实现类 `ZCL_ATLAS_BADI1`）、`implementation_update`（`active` 开关）、`implementation_delete` 均实测成功；7.50 的建经增强框架（`ZATLAS_IMPL2`：生成实现类 `ZCL_IM_ATLAS_IMPL2` 并含 13 个方法，`via: framework`），改与删经 `enhoxh` 的 ADT 文档（`active` 开关与删除均 `via: adt`）。【7.50 依据】无资源：7.50 的 discovery 未声明 `enhancements/enhoxhb`；该版本的 `enho` 文档 POST 触发 `CL_ENH_ADT_ENHO_OBJ_PERSIST` 断言失败，创建改走增强框架
+- **G5**（`adt_enhancement` `action=hook_options_list`, `action=source_get`, `action=source_save`）：`hook_options` 列可增强位置，`implementation_create`（`program`+`option`+`source`）建，`source_get`/`source_save` 读写主体（`hookId`），`implementation_delete` 删。7.50 没有隐式增强选项列表（`hook_options` 答 `E_CAPABILITY_MISSING`，要自己给 `\PR:<程序>\IC:<包含>\SE:END\EI`），但建、读、改经增强框架：`implementation_create`（`ZATLAS_HOOK2`：create/shorttext/original/add/save/activate/unlock 全 0，`via: framework`）、`source_get`（列出 hook 1 与主体）、`source_save`（load/modify/save/activate/unlock 全 0），删经 `enhoxh` 的 ADT 文档；8.16 的 `hook_options` 与 `source_get` 走 ADT。`enhoxhh/validation` 同为 0 个 GET、0 个 POST，没有独立的校验动作。8.16 的建、读、改、删全部走 ADT（实测）：`implementation_create` 交出 `ZATLAS_HOOK1`（`adt-create` → `adt-lock` → `adt-write` → `adt-activate` 四步 subrc 全 0，`via: adt`），`source_save` 改写主体同样全 0，`implementation_delete` 经 `adt-check`+`adt-delete` 删除。文档根元素必须是 `{http://www.sap.com/adt/enhancements/enho}enhancement`：换成官方 EMF 模型里的 `scpObject` 会被 400 明确拒绝（“系统期望的是元素 …enhancement”）。【7.50 依据】无资源：`enhoxhh` 在 7.50 不存在，`enho` 文档 POST 在 `enhoxh` 上断言失败，建改走增强框架
+
+## 8. 传输请求
+
+### 8.1 传输请求
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| H1 | `cts/transportrequests` | 传输请求与任务 | ADT | 读取 ADT ✅ | | 读取 ADT ✅ |
+| H2 | `cts/transportrequests` | 传输请求的创建、属性与目标 | ADT+Bridge | 创建 ADT ✅<br>读取 ADT ➖ / Bridge ✅ | | 创建 ADT ✅<br>读取 ADT ✅<br>删除 ADT ✅ |
+| H3 | `cts/transportrequests` | 传输请求 | ADT | 读取 ADT ✅<br>检查 ADT ✅ | | 读取 ADT ✅<br>检查 ADT ✅ |
+| H4 | `cts/transportrequests` | 传输请求释放 | ADT+Bridge | 释放 ADT ➖ / Bridge ✅ | | 释放 ADT ✅<br>删除 ADT ✅ |
+
+- **H1**（`adt_transport` `action=list`, `action=get`）：`list` 按 `query`、`user`、日期与 `requestStatus` 过滤，`action=get` 给某请求的任务与对象。`requestStatus` 取官方值（`D` 可修改、`P` 待释放、`O` 释放中、`R` 已释放），过滤的是**每一行自己的**状态：可修改的请求下可以有已释放的任务，这些任务不列出；挂在他人请求下的任务带 `parent`，父请求不在结果里时补 `parentStatus`。
+- **H2**（`adt_transport` `action=create`, `action=attributes_get`, `action=targets_list`, `action=projects_list`）：`create` 建请求（`description`、`requestType`、`target`、`transportLayer`、`packageName`、`user`）并读回任务，未给层时用该包的传输层；`attributes`/`targets`/`projects` 给属性、目标与项目的值帮助；7.50 未公布这些模板，同一批值由 bridge 从组织器自己的表读（`TMSCSYS` 目标、`E070A` 用过的属性、`CTSPROJECT` 项目），属性清单因该版本没有登记表而只有用过的那些，答复带 `notes` 说明。创建后必须能读到任务，读不到就报 `E_CHECK_FAILED` 并撤掉那个空请求，不当作创建成功。`SCTS_ADT_MSG 009`（请求已锁定）时会丢弃本会话再重投一次，答案带 `sessionDropped`。【7.50 依据】无资源：`cts/transportrequests` 在，但 7.50 不声明任何 attribute valuehelp 模板（只声明 `{?targets}`）
+- **H3**（`adt_transport` `action=diff_get`, `action=check`）：`diff_get` 逐个比较请求里的对象与当前工作区给 `changed`，`check` 判某对象是否需要请求（`needsRequest`、`result`、`packageOfObject`）。
+- **H4**（`adt_transport` `action=release`, `action=delete`）：`release` 释放请求（`releaseTasks` 决定先放任务），`delete` 删请求；两者结束后本会话都会被丢弃，否则紧随其后的 `create` 会答请求已锁定（`SCTS_ADT_MSG 009`）。已经挂了对象行的请求不可删，改用 `release`。释放后导出可能单独失败：答复 `ok: true` 与 `exportError` 并存，表示请求已释放、导出未完成。7.50 的释放资源只回 SAP GUI 导航，bridge 关闭时答 `E_OBJECT_NOT_READY`；删除在 7.50 可用。【7.50 依据】无资源：7.50 没有 release 模板，释放请求答的是 SAP GUI 导航 `/sap/bc/adt/vit/tm/releasejobs/…?tmNavigationId=…`，且 discovery 里没有任何 `tm/*` 集合
+
+## 9. 质量
+
+### 9.1 ABAP 测试驾驶舱
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| I1 | `atc/worklists` | ABAP Test Cockpit | ADT | 运行 ADT ✅<br>读取 ADT ✅ | | 运行 ADT ✅<br>读取 ADT ✅ |
+| I2 | `atc/autoqf/worklist` | ATC 快速修正 | ADT | 读取 ADT ➖ | | 读取 ADT ✅ |
+| I3 | `quickfixes/evaluation` | 持久快速修正 | ADT | 读取 ADT ✅ | | 读取 ADT ✅ |
+
+- **I1**（`adt_atc` `action=run`, `action=result_get`, `action=finding_get`, `action=variants_list`）：`run` 跑检查变体（`objects`、`checkVariant`），`result` 给优先级计数，`finding` 给单条详情，`quickfixes` 问可自动修哪些，`variants_list` 列变体；判定按 `checkId`/`messageId`。
+- **I2**（`adt_atc` `action=quickfixes_list`）：对不提供自动修正的检查，`autoQuickfixProposal` 答空文档（finding 的 `quickfixFlags` 全为 false），属正常应答；提案文档按 `checkMessages`（检查消息原文）与 `selections`（`id`、`title`、所属 finding 的 `findingUri`）给出，原始文档另在 `raw` 里；7.50 对该集合答 404（`E_CAPABILITY_MISSING`）。【7.50 依据】无资源：7.50 的 discovery 未声明 `atc/autoqf/worklist`（ATC 本身有 `atc/runs`、`atc/results`、`atc/worklists`，快速修复工作清单没有）
+- **I3**（`adt_atc` `action=quickfix_get`, `action=quickfix_apply`）：`quickfix` 问该客户端在这个对象上提供哪些快速修正，必输 `markerIds`（finding 的 `quickfixInfo`）与 `markerUri`（finding 的 `location`，带 `#start=行,列`；服务端据此建扫描结果，缺了会以 `OBJECTS_OBJREF_NOT_ASSIGNED` 拒绝）；每条给自身 `uri`、`type`、`name`、`description`、可选的 `userContent` 与被影响的 `affectedObjects`；`markerIdIsFilter` 默认 `false`，`filter` 是服务端文本过滤，`maxResults` 截断候选。`quickfix_apply` 用候选的 `uri`、同一份源码与同一 `markerUri` 求提案，答 `deltas`（每条的 `uri` 含 `#start=...;end=...`、`type`、`name` 与改后 `content`）与 `messages`；两个动作都不写回任何对象。7.50 实测（`ZATLAS_QF1` 里一句 `SELECT *`，`PERFORMANCE_DB` 变体检出 1 条）：`quickfixes/evaluation` 的评估文档被接受（`documentAccepted: true`），但该版本对这条 finding 不产生候选（`count: 0`）；批量提案接口对同一条 finding 答 404「未找到合适资源」，即没有提案，而不是资源缺失，因此 `quickfix_apply` 在该版本没有可写的候选。
+
+### 9.2 ABAP Unit 与覆盖率
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| I4 | `abapunit/testruns` | ABAP Unit | ADT | 运行 ADT ➖ | | 运行 ADT ✅ |
+| I5 | `abapunit/testruns` | ABAP Unit 运行的语句覆盖率 | ADT | 覆盖率 ADT ✅ | | 覆盖率 ADT ✅ |
+
+- **I4**（`adt_quality` `action=unit_run`）：跑测试给 `methods`/`passed`/`failed`、断言值与源码行；`riskLevels` 选风险级别，`objects` 一次跑多个，每个条目自带类型：用 `objects` 的调用不需要顶层 `type`，用 `name` 的则两者都要；7.50 被 `SAUNIT_CLIENT_SETUP` 关闭（`E_UNIT_PROHIBITED`）。【7.50 依据】系统开关：`abapunit/testruns` 在，拒绝来自系统设置禁止执行 ABAP Unit（`SAUNIT_CLIENT_SETUP`，`E_UNIT_PROHIBITED`）
+- **I5**（`adt_quality` `action=coverage_run`）：跑同一批测试并取度量，给语句与分支计数器；该版本执行被关闭时答复以 `reason: execution-prohibited` 归为 ➖。
+
+### 9.3 清理与格式化
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| I6 | `abapsource/cleanup/source` | ABAP 源码清理 | ADT | 清理 ADT ✅ | | 清理 ADT ✅ |
+| I7 | - | 源码上的 ABAP 美化器 | ADT | 格式化 ADT ✅ | | 格式化 ADT ✅ |
+
+- **I6**（`adt_quality` `action=cleanup_run`）：读取工作区（有未激活草稿时读草稿），删除源码中未被使用的变量（静态声明；内联 `DATA(...)` 不在其列），`changed: true` 时行数写进 `inputLines`/`outputLines`；`readFrom` 说明读的是哪一版，不存储任何内容（`note` 提示用 `adt_object_write` 写回）。
+- **I7**（`adt_format`）：经 `/sap/bc/adt/abapsource/prettyprinter` 返回格式化后的源码；判据是服务确实答了格式化结果（`changed: true`），换行与大小写风格随版本而异，`outputLines` 是答复的行数。
+
+## 10. 运行时诊断
+
+### 10.1 转储
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| J1 | `runtime/traces/abaptraces` | 短转储（ST22） | ADT | 读取 ADT ✅ | | 读取 ADT ✅ |
+
+- **J1**（`adt_dump` `action=list`, `action=get`）：`list` 给转储（`user`、`error`、`program`、`maxResults`），`get` 给种类、程序与出错位置；`list` 读 `/runtime/dumps` 的 Atom feed，单条文档只有 8.16 有，7.50 经 SNAP 帮手读同一类信息。feed 一次只答一页：`from`/`to` 是 feed 自己的分页界，答复给 `page`（`first`/`complete`）与 `nextTo`（下一页的 `to`），`total` 是该页条数而不是全库条数，`to` 含边界，边界那一行会作为下一页首行再出现。
+
+### 10.2 跟踪
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| J2 | - | ABAP 跟踪（ST12） | ADT | 读取 ADT ✅ | | 读取 ADT ✅ |
+| J3 | `crosstrace` | ABAP Cross Trace | ADT+Bridge | 读取 ADT ➖ / Bridge ✅ | | 读取 ADT ✅ |
+
+- **J2**（`adt_trace` `action=list`, `action=hitlist_get`）：`list` 列跟踪文件（`user`、`maxResults`），`hitlist` 按 `gross`/`net`/`procedural`/`count` 排序给出调用、方法与占比。
+- **J3**（`adt_crosstrace` `action=list`, `action=get`）：`list` 需要系统里已有 cross trace 记录（没有时答 0 个并提示先在 ST12 录制并保留）；7.50 未公布 `crosstrace`，答 `E_CAPABILITY_MISSING` 并列出 system/term。【7.50 依据】无资源：7.50 的 discovery 未声明 `crosstrace`
+
+### 10.3 SQL Monitor
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| J4 | `sqlm` | SQL Monitor（SQLM） | ADT | 读取 ADT ✅ | | 读取 ADT ✅ |
+
+- **J4**（`adt_sql_monitor` `action=snapshots_list`, `action=object_get`）：读 `/sap/bc/adt/sqlm/data` 的聚合清单；没有快照时答 0 个并提示先跑 SQLM 并保留一个。
+
+### 10.4 动态日志点（DLP）
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| J5 | `dlp/logpoints` | 动态日志点（DLP） | ADT+Bridge | 读取 ADT ➖ / Bridge ✅ | | 读取 ADT ✅ |
+
+- **J5**（`adt_logpoint` `action=list`, `action=get`, `action=check`, `action=create`, `action=update`, `action=delete`, `action=deactivate`, `action=servers_list`）：`list` 读客户端持有的日志点（`adtUri`、`user`、`usageType`、`forceRtmUpdate` 过滤，无过滤时读全量文档），`get` 读单个文档并给出 ETag，`check` 问某个源位置能否设日志点；`create` 建好后按答复的 `Location` 读回，`update` 先读再改再写再读回，`delete` 删后确认 404，`deactivate` 按官方客户端的做法把 `activation@state` 置为 `D` 写回，`servers_list` 让应用服务器刷新日志缓冲。契约取自 `com.sap.adt.logpoint` 的 `logpoint.xsd` 与 `IAdtLogpointService`：命名空间 `.../categories/dynamiclogpoints`，媒体类型 `dlp.logpoint+xml`、`dlp.logpointlist+xml`、`dlp.logpointlistfull+xml`、`dlp.locationcheck+xml`、`dlp.logservers+xml`。7.50 未公布任何 `/sap/bc/adt/dlp` 集合；读的一半由 bridge 从引擎自己持久化的 `DLP_LOGPOINTS`/`DLP_LOGPOINTS_XT` 提供（`list`/`get` 在无集合时自动走桥，答 `via: bridge`），`create`/`update`/`delete`/`deactivate`/`check`/`servers_list` 仍要求发布该集合的版本。记录的日志条目本身未建模：媒体类型存在，但发现文档与官方客户端都没有给出读取条目的资源。【7.50 依据】无资源：7.50 的 discovery 未声明 `dlp/logpoints`
+
+### 10.5 应用日志
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| J6 | - | 应用日志（SLG1） | ADT+Bridge | 读取 ADT ✅ / Bridge ✅ | | 读取 ADT ✅ / Bridge ✅ |
+
+- **J6**（`adt_application_log` `action=logs_list`, `action=messages_list`, `action=objects_list`）：`objects_list` 经字典数据预览把 SLG0 目录读成两张平表（`BALOBJ` 对象、`BALSUB` 子对象），因此模式过滤由服务器完成；`logs_list` 在提供自由式预览的版本上读头表 `BALHDR`，不提供时经 bridge（`TABLE.DUMP`）读（7.50 对该路由不读语句就作答）；`messages_list` 经已发布的日志 API 读一条日志的消息（`BAL_DB_LOAD`，再以 `i_read_texts = abap_true` 调 `BAL_LOG_READ`），走 `BUSINESSLOG.MESSAGES` 模块，因为 `BALDAT` 是 SQL 打不开的簇表。过滤参数为 `object`、`subobject`、`externalNumber`、`user`、`fromDate`、`toDate`、`onlyWithErrors` 与 `maxResults`，`logHandle` 指定要读消息的那条日志；三个动作都要求 `data_preview`。
+
+## 11. 数据
+
+### 11.1 数据预览
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| K1 | `datapreview` | 数据预览 | ADT | 读取 ADT ✅ | | 读取 ADT ✅ |
+| K2 | `datapreview/freestyle` | 自由式数据预览 | ADT | 读取 ADT ✅ | | 读取 ADT ✅ |
+| K3 | `datapreview` | 按 DDL 源名预览 CDS 视图数据 | ADT | 读取 ADT ✅ | | 读取 ADT ✅ |
+
+- **K1**（`adt_data_preview`）：`source=ddic` 时经 `POST /datapreview/ddic` 按实体名答列与行；`rowNumber` 是调用方上限，服务自身会多答一行，答复按它截断。<br>带 `filter` 时走自由式路由，语句是 `SELECT <columns> FROM <entity> WHERE <filter>`：`columns` 缺省为 `*`，在只执行聚合语句的版本（7.50）上须给出列清单（见 K2）。`source=cds` 按 DDL 源名读同一份行文档。
+- **K2**（`adt_data_sql`）：执行单条只读 `SELECT`；写语句由 `policy.sqlKeywords` 在发出前拒绝。答复带 `rewritten`（数组，取值 `group-by`、`paren`）与说明改动内容的 `note`，未改写时不出现 `rewritten`；被 Web Dynpro 预览拒绝后重试的那一次，同一段说明放在 `rewrittenNote` 里。语句长度、列名与括号的写法口径见第 14 章。
+- **K3**（`adt_data_preview` `source=cds`）：经 `POST /datapreview/cds`（参数 `ddlSourceName`）读 DDL 源并答列与行，路由字段为 `route: cds`。
+
+## 12. Bridge（RFC 桥）
+
+### 12.1 经典屏幕（dynpro）
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| L1 | `features/bridge/dispatch` | 经典屏幕（dynpro） | Bridge | 读取 ADT ➖ / Bridge ✅ | | 读取 ADT ➖ / Bridge ✅ |
+
+- **L1**（`adt_screen` `action=list`, `action=read`, `action=create`, `action=update`, `action=delete`）：经典屏幕（dynpro）的增删改查：`create` 在程序上建屏幕（编号、类型、尺寸、字段与流程逻辑）并读回；`read` 给字段与流程逻辑；`update` 读现状后按调用方给出的字段、流程、尺寸与描述整屏写回，未给出的沿用现状；`delete` 删屏幕，`list` 给剩余屏幕。`create`/`update` 成功后立即激活；未激活的屏幕留在未激活清单里，可用 `adt_object_activate type=DYNP`（写 `程序/0100`）单独激活。7.50 连屏幕清单都要经 in-system API，bridge 关闭时整行不可用；8.16 的清单走数据预览，屏幕读写与建删经 in-system API（`service-inactive`）。**任何 action 都不收 `transportRequest`**：dynpro 随程序一起传走，由程序所在的请求承载。
+
+### 12.2 GUI 状态与标题（CUA）
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| L2 | `features/bridge/dispatch` | GUI 状态（CUA） | Bridge | 读取 ADT ➖ / Bridge ✅ | | 读取 ADT ➖ / Bridge ✅ |
+| L3 | `features/bridge/dispatch` | GUI 标题（CUA） | Bridge | 读取 ADT ➖ / Bridge ✅ | | 读取 ADT ➖ / Bridge ✅ |
+
+- **L2**（`adt_gui_status` `action=list`, `action=read`, `action=create`, `action=update`, `action=delete`, `action=copy`, `action=function_read`, `action=function_delete`）：GUI 状态的增删改查与复制：`list`/`read` 给描述、modal 标志与功能码；`function_read` 追踪一个功能码所在的每一行（赋值、工具栏节点、热键、文本），`function_delete` 把这一串整条删掉；`create`/`update`/`delete` 改整份 CUA 并激活；`update` 未给出的描述与 modal 沿用当前值，`removeFunctions` 删功能码；`copy` 从另一个程序复制状态并可追加功能码。`create`/`update` 的 `counts.buttons` 是工具栏按钮数，`readBack.appToolbar` 给每个按钮的位置、功能码与文本号。`adt_object_activate type=CUAD`（给程序名）可单独激活。两版都经 in-system API（CUA 读写），bridge 关闭时答 `E_CAPABILITY_DISABLED`（`service-inactive`）。【依据】无 ADT 资源：GUI 状态（CUA）在任何版本都没有 ADT 集合，本行是 Bridge 行，版本格写 `ADT ➖ / Bridge ✅`
+- **L3**（`adt_gui_title` `action=list`, `action=read`, `action=create`, `action=update`, `action=delete`）：GUI 标题的增删改查：`list`/`read` 给标题码与文本，`create`/`update`/`delete` 与状态共用同一 CUA 读写模块；`update` 未给出文本时沿用当前值。标题与状态同在 CUA 文档里，同样经 `WORKBENCH.ACTIVATE` 激活（`adt_object_activate type=CUAD`）。两版都经 in-system API（CUA 读写），bridge 关闭时答 `E_CAPABILITY_DISABLED`（`service-inactive`）。【依据】无 ADT 资源：GUI 标题（CUA）在任何版本都没有 ADT 集合，本行是 Bridge 行
+
+### 12.3 SmartForm
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| L4 | `features/bridge/dispatch` | SmartForm | Bridge | 读取 ADT ➖ / Bridge ✅ | | 读取 ADT ➖ / Bridge ✅ |
+| L5 | `features/bridge/dispatch` | 智能样式（Smart Style） | Bridge | 读取 ADT ➖ / Bridge ✅ | | 读取 ADT ➖ / Bridge ✅ |
+
+- **L4**（`adt_smartform` `action=function_module_get`, `action=xml_get`, `action=activate`, `action=save`, `action=delete`; `adt_object_activate` `type=SSFO`）：`function_module_get` 给打印函数模块名，`xml_get` 取 Form Builder XML（`start`/`maxChars` 分页），`save` 从 XML 建 `$TMP` 表单（`overwrite`、`activate`），`activate` 单独生成打印函数模块，`delete` 删表单与其目录项。表单没有 ADT 激活资源：`adt_object_activate type=SSFO` 与 `action=activate` 是同一件事；存储为未激活的表单没有可生成的激活版，答复会直说。`adt_object_read type=SSFO` 答 XML 文档，`adt_object_delete type=SSFO` 等价于 `action=delete`。两版都经 in-system API（SmartForm 读写），bridge 关闭时答 `E_CAPABILITY_DISABLED`（`service-inactive`）。
+- **L5**（`adt_smartform` `action=style_get`, `action=style_save`, `action=style_delete`）：样式的增删改查：`style_get` 给抬头、段落、字符串与制表位四张表组成的 asXML；`style_save` 解析同一份 XML 并写入（默认非活动版，`activate: true` 写后激活，`overwrite: true` 才覆盖已存在的 `$TMP` 样式）；`style_activate` 单独激活一份已存在但未激活的样式；`style_delete` 删样式并撤掉目录项。两版都经 in-system API（Smart Style 读写），bridge 关闭时答 `E_CAPABILITY_DISABLED`（`service-inactive`）。【依据】无 ADT 资源：Smart Style 在任何版本都没有 ADT 集合，本行是 Bridge 行
+
+### 12.4 事务码（SE93）
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| L6 | `features/bridge/dispatch` | 事务码 | Bridge | 读取 ADT ➖ / Bridge ✅ | | 读取 ADT ➖ / Bridge ✅ |
+
+- **L6**（`adt_transaction` `action=list`, `action=read`, `action=create`, `action=update`, `action=delete`）：参数：`transaction`、`description`、`transactionType`（`R` 报表 / `D` 对话框 / `P` 参数）、`program`、`screen`、`calledTransaction`、`packageName`、`transportRequest`、`query`、`maxResults`。`list` 按 `query` 列码与文本；`read` 给类型、程序、屏幕、文本与包；`create`/`update` 建改成三类事务，未给出的程序、屏幕、类型、文本与包沿用现状；`delete` 删，不存在时按幂等成功答复；`adt_object_delete type=TRAN` 走同一删除。`$TMP` 的写删不需要请求，其它包需要 `transportRequest`，未给号时答复带 `transportIgnored`。两版都经 in-system API（事务码读写），bridge 关闭时答 `E_CAPABILITY_DISABLED`（`service-inactive`）。【依据】无 ADT 资源：事务码在任何版本都没有 ADT 集合，本行是 Bridge 行
+
+## 13. ABAP Cloud
+
+### 13.1 ABAP Cloud 契约
+
+| ID | 集合 | 能力 | 层 | 7.50 | 7.54 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: | ---: |
+| M1 | `apireleases` | ABAP Cloud 就绪性与 API 发布契约 | ADT+Bridge | 读取 ADT ➖ / Bridge ✅ | | 读取 ADT ✅ |
+
+- **M1**（`adt_cloud` `action=readiness_get`, `action=state_get`）：`readiness` 给能否用于 Cloud（`type`、`name`、`runAtc`）与阻碍项，`state` 给 API 发布契约的 CRUD 与 `supportedcontracts`；7.50 无 API 发布服务，`state` 退到分类。【7.50 依据】无资源：7.50 的 discovery 未声明 `apireleases`
+
+## 14. 专题：预览语句的口径与改写
+
+`adt_data_sql` 与 `adt_data_preview` 带 `filter` 的那条路都落到 `/sap/bc/adt/datapreview/freestyle`。
+什么能到达这个端点，在发出请求之前一次判定；版本拿到之后会怎么处理，是本章余下的内容。
+
+### 14.1 后端差异
+
+- 实体路由（`POST /datapreview/ddic`）只收实体名、不收子句，执行的是普通 SQL：`adt_data_preview` 不带
+  `filter` 时用它取表或视图的前几行。
+- 自由式路由收一条语句。有些版本由 Web Dynpro 数据预览承担它，该预览只执行聚合语句，并把语句读成
+  一行、最多 255 个字符（官方客户端的 `ABAP_MAX_CHAR_COUNT`）。
+- `rowNumber` 是上限：服务会多答一行，答复按上限截断。
+
+### 14.2 客户端采用的规则
+
+`assertReadOnlySelect` 在发出任何请求之前运行。`details.gate` 是 `abap-atlas:sql`，`details.rule` 指明是
+哪条规则拒绝的：
+
+| `rule` | 拒绝条件 |
+| --- | --- |
+| `empty` | 去掉字面量与注释后没有代码 |
+| `single-statement` | 任何位置出现 `;`，包括末尾那个 |
+| `sqlKeywords` | 出现系统未启用的 DML/DDL 动词（按整词匹配） |
+| `preview-write` | 同一类动词出现在预览路由上，这条路由任何配置都启用不了 |
+| `statement-shape` | 第一个词既不是 `SELECT` 也不是 `WITH`，也不是已启用的 DML/DDL 动词 |
+| `order-desc` | `ORDER BY ... DESC`，预览解析器会拒绝，且其报错指向语句末尾 |
+| `table-alias` | `FROM` 或 `JOIN` 给表起了别名，网关会答"只允许一条 SELECT 语句" |
+
+匹配识别字面量并按整词判断，所以 `SELECT ';' FROM T000` 与名为 `created` 的列可以过，而 `delete_flag`
+不会被当成动词。拒绝会点名规则、触发的词或片段，并说明没有向系统发出任何东西。
+
+### 14.3 边界
+
+只在改写可证时才改写；否则语句按原样发出，或被拒绝。
+
+| 改写 | 生效条件 |
+| --- | --- |
+| `paren` | 预览解析器读不了当前的括号写法；所有版本都做 |
+| `group-by` | 该版本的预览是 Web Dynpro 组件、语句本身没有 `GROUP BY`，且形状是一个 `SELECT <columns> FROM <entity> [WHERE] [ORDER BY]` |
+
+分组子句只重复选择列表本身，因此答复恰好保留被问到的那些列。不改写的情形：`SELECT *`（能读到该实体
+自己的列清单时展开，读不到则拒绝）、`DISTINCT`、只有聚合的选择列表、算术表达式、`CASE`、类型转换、
+`UP TO`、`INTO`、`HAVING`、连接、子查询、`UNION`、`FOR ALL ENTRIES`。若加上分组子句会让语句超过 255
+个字符，则以 `E_CAPABILITY_MISSING` 拒绝，`reason` 为 `group-by-too-long`。
+
+### 14.4 括号与空白
+
+预览解析器把 `(NAME` 读成名字错误，因此做四项修补，并在 `note` 里逐项计数：全角括号写成 ASCII 一对、
+紧贴单词前的 `(` 前补一个空格、紧贴名字后的 `(` 后补一个空格、`(` 之后紧跟带引号的值时去掉那个空格。
+没有任何运算符被移动，所以修补过的语句仍然表达调用方写下的意思。
+
+### 14.5 同类的其它口径
+
+- 只有当真正发出的语句与被发出的那条不同时才出现 `rewritten`，`note` 用一句话说明改了什么。被 Web
+  Dynpro 预览拒绝后重试的那一次，同一段说明放在 `rewrittenNote` 里。
+- `note` 还会点名 `SELECT *` 展开成了哪些列，因为分组子句必须写出它们。
+- `adt_data_preview` 带 `filter` 时拼出 `SELECT <columns> FROM <entity> WHERE <filter>`，走同一套准备与
+  同一道闸门，因此那边的拒绝也带相同的 `rule` 名。
+
+## 15. 验证状态
+
+本章记录 2026-12 的验收跑到底动过什么，让读者分得清"写着的"和"量过的"。它是一份测试记录，不是承诺：没有列进"已跑"的能力，是按该版本自己的资源与桥的读法写出来的，没有在真实系统上端到端跑过。
+
+**已在 ABAP 8.16 上跑过**（对象在同一个包里、同一个请求里建、激活、读回、删除）：`adt_object_create`/`read`/`write`/`patch`/`check`/`activate`/`delete`/`uri`/`meta`/`bundle`，覆盖 `MSAG`、`PROG`、`CLAS`、`DDLS`、`TABL`、`DOMA`、`DTEL`、`TTYP`、`SHLP`、`ENQU`、`TRAN`、`DCLS`、`SRVD`；屏幕的建/读/列/删与 CUA 状态的建/列/删；文本元素的读写；`adt_ddic`（`dtel_get`、`domain_get`、`table_fields_get`、`table_type_get`、`search_help_get`/`save`、`table_settings_get`、`annotation_definition_get`、`lock_object_modes_list`、`message_class_get`）；`adt_cds`（`dcl_get`、`srvd_get`、`dependencies_get`、`element_get`）；`adt_data_preview`（两条路由）、`adt_data_sql`（查询与写入拒绝）、`adt_atc`（`run`、`variants_list`）、`adt_quality`（`unit_run`、`cleanup_run`）、`adt_format`、`adt_package`（`check`、`conventions_get`、`tree_get`）、`adt_search`、`adt_text_search`、`adt_navigate`、`adt_outline`、`adt_where_used`、`adt_element_info`、`adt_keyword_doc`、`adt_versions`（list）、`adt_aff`（files_list）、`adt_context`（classification）、`adt_codeintel`（definition、occurrences）、`adt_repository`（facets、full_name、nodepath）、`adt_transport`（create、check、attributes、targets、release 尝试）、`adt_dump`（list、get）、`adt_trace`（list、hitlist）、`adt_crosstrace`（list）、`adt_sql_monitor`（snapshots）、`adt_application_log`（objects_list）、`adt_cloud`（readiness）、`adt_bopf`（model）、`adt_call`、`adt_http_log`、`adt_lock`、`adt_inactive_list`、`adt_session_reset`、`adt_refactor`（rename 预览，按设计被拒）、`adt_system_facts`、`adt_system_info`、`adt_system_capabilities`、`adt_manage`（`object_types_list`）、`adt_enhancement`（`badi_definition_list`）、`adt_object_check`（reporters）。
+
+**已在 ABAP 7.50 上跑过**：`PROG` 与 `TABL` 的创建与激活、`DTEL` 经桥创建、`SHLP` 经 `DDIF_SHLP_PUT`、事务码、屏幕、CUA 状态、文本元素、经包 API 创建的包、创建并释放的请求（`statusAfter: R`）、交叉追踪的拒绝（`E_CAPABILITY_MISSING`）、带 `group-by` 重写的 `adt_data_sql`，以及两套系统共用的包、传输、搜索、转储与系统读取。
+
+**未端到端跑过**（仅按资源与桥的读法描述）：`adt_smartform` 与 Smart Style 各动作；`adt_gui_title`；`adt_release_service`；`adt_logpoint`；`adt_trace` 除 list 与一次 hitlist 之外；`adt_sql_monitor` 的 `object_get`（该系统没有留聚合）；`adt_cds` 的 `ddl_validation_check`/`bdef_validation_check`、`test_validation_check`、`test_cases_list`、`rap_bo_structure_get`、`rap_handler_skeleton_create`、`migration_check`、`test_fields_get`；`adt_atc` 的 `result_get`/`finding_get`/`quickfixes_list`/`quickfix_get`/`quickfix_apply`；`adt_quality` 的 `coverage_run`；`adt_enhancement` 的建/改/删；`adt_ddic` 的 `message_class_save`/`delete`/`message_class_longtext_get`、`ddl_create_statements_get`、`search_help_delete`、`lock_object_create`/`delete`；`adt_gui_status` 的 `function_read`/`function_delete`；`adt_versions` 的 `content_get`/`diff_get`；`adt_diff`；`adt_aff` 的 `read`/`specification_get`；`adt_context` 的 documentation、authorization、relations；`adt_codeintel` 的 completion 与 type hierarchy；`adt_repository` 的 `property_values_get`、`virtual_folders_list`、`release_states_list`、`abap_language_versions_list`、`executable_object_types_list`、`transport_properties_get`、`generators_list`；`adt_transport` 的 `list`/`diff_get`/`arm`/`projects_list`/`delete`；`adt_package` 的 `get`/`constraints_get`（建与删更早在 7.50 上跑过）；`adt_cloud` 的 `state_get`；`adt_bopf` 的 `document_get`；带 reporter 的 `adt_object_check`；`adt_refactor` 的 `move`；除搜索集合之外的 `adt_call`；`adt_manage` 的 `feature_probe` 与 `cache_clear`；`adt_system_facts` 的 clients、users、servers、components、package settings 与 reentrancy ticket；`adt_application_log` 的 `logs_list`/`messages_list`。
+
+上表动作的拒绝与回答仍按上面的行执行，区别只在于：拒绝没有被故意触发过，回答也没有在真实调用里和系统逐项对过。

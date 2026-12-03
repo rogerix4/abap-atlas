@@ -1,0 +1,72 @@
+# This file is the publish boundary: everything matched here stays on the machine that produced it.
+# `package.json` `files` decides what reaches the registry; this file decides what never reaches
+# the repository.
+
+# Local configuration: real hosts, clients and credential references.
+# Copy adt-mcp.config.example.jsonc and fill in your own values.
+adt-mcp.config.jsonc
+adt-mcp.config.json
+adt-mcp.config.local*.jsonc
+abap-atlas.config.jsonc
+abap-atlas.config.json
+.env
+.env.*
+
+# Machine-local reference material, third-party code and generated graphs, never redistributed.
+.local/
+
+# Build output, dependencies and per-run caches
+dist/
+release/
+node_modules/
+*.tsbuildinfo
+.eslintcache
+# Generated from src/abap and package.json by scripts/embed-assets.mjs
+src/kernel/build-info.generated.ts
+src/core/build-profile.generated.ts
+src/features/bridge/bridge-assets.generated.ts
+src/generated/
+# Local live harness, when a working copy keeps one. It drives real SAP systems with the
+# contributor's own account, so it is not part of the published product; `scripts/` holds the checks
+# that are published and `test/` the offline suite.
+tools/
+
+# Packages and logs produced while testing a release
+*.tgz
+*.log
+npm-debug.log*
+
+# Editor and OS noise
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.bak
+
+# Coverage and per-project caches a run may leave behind
+coverage/
+.abap-atlas/
+
+# ---------------------------------------------------------------------------
+# TEMPORARY — documentation-only publication.
+# Until the source is released this repository carries the documentation and
+# nothing else: everything at the top level is ignored, then the docs are let
+# back in. Remove this block and the "not published yet" notice in README.md on
+# release, and the normal rules above apply again.
+# ---------------------------------------------------------------------------
+/*
+!/README.md
+!/README.zh-CN.md
+!/LICENSE
+!/SECURITY.md
+!/CODE_OF_CONDUCT.md
+!/adt-mcp.config.example.jsonc
+!/docs/
+!/.gitattributes
+!/.gitignore
+
+# `.github`: keep the issue and pull-request templates, drop CI and bot settings
+!/.github/
+/.github/*
+!/.github/ISSUE_TEMPLATE/
+!/.github/PULL_REQUEST_TEMPLATE.md
