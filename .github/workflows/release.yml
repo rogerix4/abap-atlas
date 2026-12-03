@@ -1,0 +1,84 @@
+# A release is a tag: it builds the package, gates it, and attaches the tarball to a GitHub release.
+#
+# No registry is involved. The package is distributed through this repository, so the tarball on the
+# release page is what `npm install -g ./abap-atlas-<version>.tgz` takes; there is no npm token to
+# rotate and no trusted-publisher exchange to keep working.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: The tag has to match package.json
+        shell: bash
+        run: |
+          version="v$(node -p "require('./package.json').version")"
+          if [ "$version" != "${GITHUB_REF_NAME}" ]; then
+            echo "tag ${GITHUB_REF_NAME} does not match package version ${version}"
+            exit 1
+          fi
+
+      - name: CHANGELOG has a section for this version
+        shell: bash
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if ! grep -q "^## \[$version\] " CHANGELOG.md; then
+            echo "CHANGELOG.md has no '## [$version]' section"
+            exit 1
+          fi
+          released="$(sed -n "s/^## \[$version\] - \([0-9-]*\)$/\1/p" CHANGELOG.md | head -1)"
+          if [ -z "$released" ]; then
+            echo "the '## [$version]' section carries no ISO date"
+            exit 1
+          fi
+          if [ "$released" \> "$(date -u +%F)" ]; then
+            echo "CHANGELOG.md dates $version at $released, which is in the future"
+            exit 1
+          fi
+
+      - run: npm ci
+
+      - run: npm run verify
+
+      # `prepack` builds the tree, so the tarball is the package as a user receives it.
+      - name: Build the tarball
+        run: npm pack
+
+      # The release is the distribution channel, so the tarball is checked here against the same
+      # promise the package makes: one published binary per platform with its manifest, and no
+      # working copy.
+      - name: The tarball carries four published platforms and no working copy
+        shell: bash
+        run: |
+          tarball="$(ls abap-atlas-*.tgz)"
+          contents="$(tar -tzf "$tarball")"
+          if printf '%s\n' "$contents" | grep -q 'atlas-server\.full'; then
+            echo "::error title=working copy in the tarball::$tarball carries atlas-server.full"
+            exit 1
+          fi
+          for platform in win32-x64 darwin-arm64 darwin-x64 linux-x64; do
+            if ! printf '%s\n' "$contents" | grep -q "dist/native/$platform/manifest.json"; then
+              echo "::error title=$platform missing::$tarball carries no $platform manifest"
+              exit 1
+            fi
+          done
+          echo "the tarball carries four published platforms and no working copy"
+
+      - name: Attach the tarball to a GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${GITHUB_REF_NAME}" "$(ls abap-atlas-*.tgz)" --generate-notes --title "${GITHUB_REF_NAME}"

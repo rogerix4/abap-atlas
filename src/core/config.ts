@@ -1,0 +1,507 @@
+/**
+ * Thin host configuration loader.
+ *
+ * The native server parses and enforces every SAP system detail, policy gate and SQL rule. The
+ * host only reads enough of the file to locate it, configure the inbound MCP listener (stdio or
+ * HTTP + auth + CORS), resolve `server.auth.apiKey`, and build the outbound HTTP origin allowlist.
+ */
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { isAbsolute, join, resolve } from "node:path";
+
+import { AtlasError } from "../kernel/errors.js";
+
+type SystemMode = "dev" | "qas" | "prd";
+
+export type InboundAuthConfig =
+  | { mode: "none" }
+  | { mode: "apiKey"; apiKey: string }
+  | { mode: "jwt"; jwksUrl: string; issuer?: string; audience?: string; requiredScopes?: string[] };
+
+export interface CorsConfig {
+  allowedOrigins: string[];
+  allowCredentials: boolean;
+  maxAgeSeconds: number;
+}
+
+interface OutputConfig {
+  format: "md" | "json";
+}
+
+interface ServerConfig {
+  name: string;
+  logLevel: string;
+  transport: "stdio" | "http";
+  host: string;
+  port: number;
+  auth: InboundAuthConfig;
+  forwardBearer: boolean;
+  cors: CorsConfig;
+  output: OutputConfig;
+}
+
+type AuthConfig =
+  | { type: "basic" }
+  | { type: "oauth2"; tokenUrl: string; scope?: string }
+  | { type: "bearer"; token?: string; forwarded?: boolean };
+
+interface HostSystemEntry {
+  id: string;
+  mode: SystemMode;
+  endpointUrl: string;
+  auth: AuthConfig;
+}
+
+export interface HostConfig {
+  server: ServerConfig;
+  defaultSystem?: string;
+  systems: HostSystemEntry[];
+  allowedOrigins: ReadonlySet<string>;
+}
+export function stripJsonc(text: string): string {
+  let out = "";
+  let inString = false;
+  let inLine = false;
+  let inBlock = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    const next = text[i + 1];
+
+    if (inLine) {
+      if (ch === "\n") {
+        inLine = false;
+        out += ch;
+      }
+      continue;
+    }
+    if (inBlock) {
+      if (ch === "*" && next === "/") {
+        inBlock = false;
+        i++;
+      }
+      continue;
+    }
+    if (inString) {
+      out += ch;
+      if (ch === "\\") {
+        out += next ?? "";
+        i++;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+      continue;
+    }
+    if (ch === "/" && next === "/") {
+      inLine = true;
+      i++;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      inBlock = true;
+      i++;
+      continue;
+    }
+    out += ch;
+  }
+
+  return out.replace(/,(\s*[}\]])/g, "$1");
+}
+
+function expandHome(path: string): string {
+  if (path === "~") return homedir();
+  if (path.startsWith("~/") || path.startsWith("~\\")) return join(homedir(), path.slice(2));
+  return path;
+}
+
+const CONFIG_CANDIDATES = ["abap-atlas.config.jsonc", "abap-atlas.config.json"];
+
+export function findConfigPath(explicit?: string): string {
+  if (explicit) {
+    return isAbsolute(explicit) ? explicit : resolve(process.cwd(), explicit);
+  }
+  if (process.env["ABAP_ATLAS_CONFIG"]) return expandHome(process.env["ABAP_ATLAS_CONFIG"]);
+
+  for (const candidate of CONFIG_CANDIDATES) {
+    const path = join(process.cwd(), candidate);
+    try {
+      readFileSync(path);
+      return path;
+    } catch {
+      /* try the next candidate */
+    }
+  }
+  const home = join(homedir(), ".abap-atlas", "config.jsonc");
+  try {
+    readFileSync(home);
+    return home;
+  } catch {
+    /* no user-level configuration */
+  }
+  throw new AtlasError(
+    "E_INVALID_ARGUMENT",
+    `No configuration file found. Looked for ${CONFIG_CANDIDATES.join(", ")} in ${process.cwd()}, then ${home}.`,
+    "Create abap-atlas.config.jsonc, or pass --config <path>, or set ABAP_ATLAS_CONFIG.",
+  );
+}
+
+async function resolveSecret(ref: string): Promise<string> {
+  const separator = ref.indexOf(":");
+  if (separator <= 0) {
+    throw new AtlasError(
+      "E_INVALID_ARGUMENT",
+      `"${ref}" is not a credential reference`,
+      'Use "env:NAME" or "file:path".',
+    );
+  }
+  const scheme = ref.slice(0, separator);
+  const target = ref.slice(separator + 1);
+
+  if (scheme === "env") {
+    const value = process.env[target];
+    if (!value) {
+      throw new AtlasError(
+        "E_AUTH",
+        `environment variable "${target}" is not set`,
+        `Set ${target}, or switch the reference to file:.`,
+      );
+    }
+    return value;
+  }
+
+  if (scheme === "file") {
+    const path = expandHome(target);
+    try {
+      const first = readFileSync(path, "utf8").split(/\r?\n/, 1)[0]?.trim() ?? "";
+      if (first.length === 0) throw new Error("empty");
+      return first;
+    } catch {
+      throw new AtlasError(
+        "E_AUTH",
+        `cannot read secret file ${path}`,
+        "Check the path and that the first line holds the secret.",
+      );
+    }
+  }
+
+  throw new AtlasError(
+    "E_INVALID_ARGUMENT",
+    `unsupported credential scheme "${scheme}"`,
+    "Use env: or file:.",
+  );
+}
+
+function normalizeMode(value: unknown): SystemMode {
+  if (value === "dev" || value === "qas" || value === "prd") return value;
+  return "prd";
+}
+
+function credentialReferenceProblem(value: string, kind: string): string | undefined {
+  const separator = value.indexOf(":");
+  if (separator <= 0) {
+    return `${kind} must be a credential reference (env:NAME or file:path), not a literal`;
+  }
+  const scheme = value.slice(0, separator).toLowerCase();
+  const raw = value.slice(0, separator);
+  const target = value.slice(separator + 1);
+  if (target.trim().length === 0) return `${kind} has an empty reference target`;
+  if (scheme === "env" || scheme === "file") return undefined;
+  return `${kind} uses the unsupported scheme "${raw}"; use env: or file:`;
+}
+
+function parseAuth(raw: Record<string, unknown>, systemId: string): AuthConfig {
+  // A key that used to carry a reference is refused by name rather than ignored: a deployment that
+  // still writes `secret` would otherwise believe it had pinned an entry that nothing reads.
+  for (const retired of ["secret", "username", "password"]) {
+    if (raw?.[retired] !== undefined && raw?.[retired] !== null) {
+      throw new AtlasError(
+        "E_INVALID_ARGUMENT",
+        `system "${systemId}": auth.${retired} is not a configuration key`,
+        'Credentials are managed by this server. Write `auth` as `{ "type": "basic" }` and call `adt_auth_login` once; the entry is created, named and replaced here.',
+        { system: systemId, field: `auth.${retired}` },
+      );
+    }
+  }
+  const type = String(raw?.["type"] ?? "basic").toLowerCase();
+  if (type === "oauth2") {
+    if (!raw["tokenUrl"]) {
+      throw new AtlasError(
+        "E_INVALID_ARGUMENT",
+        `system "${systemId}" uses auth.type=oauth2 but is missing tokenUrl`,
+        'Write the token endpoint, e.g. `"tokenUrl": "https://issuer.example/oauth/token"`. The client id and secret are typed into the sign-in form.',
+        { system: systemId, field: "auth.tokenUrl" },
+      );
+    }
+    for (const retired of ["clientId", "clientSecret"]) {
+      if (raw?.[retired] !== undefined && raw?.[retired] !== null) {
+        throw new AtlasError(
+          "E_INVALID_ARGUMENT",
+          `system "${systemId}": auth.${retired} is not a configuration key`,
+          "The client id and client secret are entered in the sign-in form and stored in this machine's credential store; the file carries the endpoint and the scope only.",
+          { system: systemId, field: `auth.${retired}` },
+        );
+      }
+    }
+    return {
+      type: "oauth2",
+      tokenUrl: String(raw["tokenUrl"]),
+      ...(raw["scope"] ? { scope: String(raw["scope"]) } : {}),
+    };
+  }
+  if (type === "bearer") {
+    // The file cannot state a token either: a bearer is handed in by the caller, or this node has no
+    // way to send one.
+    return { type: "bearer" };
+  }
+  if (type !== "basic" && type !== "interactive") {
+    throw new AtlasError(
+      "E_INVALID_ARGUMENT",
+      `system "${systemId}" has auth.type="${type}", which is not basic, oauth2 or bearer`,
+      "Set `auth.type` to one of `basic`, `oauth2` or `bearer` - see docs/CONFIGURATION.md for the shape of each.",
+      { system: systemId, field: "auth.type" },
+    );
+  }
+  // `interactive` was the old spelling of "ask on first use"; it means the same thing.
+  return { type: "basic" };
+}
+
+/** True for a listener only this machine can reach (`localhost`, `::1`, `127.0.0.0/8`). */
+function isLoopbackHost(host: string): boolean {
+  const value = host.trim().toLowerCase();
+  return (
+    value === "localhost" ||
+    value === "::1" ||
+    value === "[::1]" ||
+    /^127(?:\.\d{1,3}){3}$/.test(value)
+  );
+}
+
+function parseServer(raw: Record<string, unknown> | undefined): ServerConfig {
+  const transport =
+    String(raw?.["transport"] ?? "stdio").toLowerCase() === "http" ? "http" : "stdio";
+  const authRaw = (raw?.["auth"] ?? {}) as Record<string, unknown>;
+  const mode = String(authRaw["mode"] ?? "none").toLowerCase();
+  let auth: InboundAuthConfig;
+  if (mode === "apiKey" || mode === "apikey") {
+    if (!authRaw["apiKey"]) {
+      throw new AtlasError(
+        "E_INVALID_ARGUMENT",
+        "server.auth.mode=apiKey needs apiKey",
+        "Add `server.apiKey`, or choose a different `server.auth.mode`.",
+      );
+    }
+    // The inbound secret is a secret, so it takes the same reference check as an outbound one, at load
+    // time: a listener that accepts a literal shared secret in the configuration file is the same
+    // mistake as a plaintext password, one layer out.
+    const apiKey = String(authRaw["apiKey"]);
+    const problem = credentialReferenceProblem(apiKey, "the inbound shared secret");
+    if (problem) {
+      throw new AtlasError(
+        "E_INVALID_ARGUMENT",
+        `server.auth.apiKey: ${problem}`,
+        "Give a reference, never the secret itself: env:NAME or file:path.",
+        { field: "server.auth.apiKey" },
+      );
+    }
+    auth = { mode: "apiKey", apiKey };
+  } else if (mode === "jwt") {
+    if (!authRaw["jwksUrl"]) {
+      throw new AtlasError(
+        "E_INVALID_ARGUMENT",
+        "server.auth.mode=jwt needs jwksUrl",
+        "Use the JWKS URI of the issuer, e.g. https://<subdomain>.authentication.<region>.hana.ondemand.com/token_keys for XSUAA.",
+      );
+    }
+    auth = {
+      mode: "jwt",
+      jwksUrl: String(authRaw["jwksUrl"]),
+      ...(authRaw["issuer"] ? { issuer: String(authRaw["issuer"]) } : {}),
+      ...(authRaw["audience"] ? { audience: String(authRaw["audience"]) } : {}),
+      ...(Array.isArray(authRaw["requiredScopes"])
+        ? { requiredScopes: authRaw["requiredScopes"].map(String) }
+        : {}),
+    };
+  } else {
+    auth = { mode: "none" };
+  }
+  const corsRaw = (raw?.["cors"] ?? {}) as Record<string, unknown>;
+  const allowedOrigins = Array.isArray(corsRaw["allowedOrigins"])
+    ? corsRaw["allowedOrigins"]
+        .map((entry) => String(entry).trim())
+        .filter((entry) => entry.length > 0)
+    : [];
+  const allowCredentials = corsRaw["allowCredentials"] === true;
+  if (allowCredentials && allowedOrigins.includes("*")) {
+    // Browsers refuse the combination anyway; refusing it here says why.
+    // internal-invariant: config load runs before any tool exists; doctor prints this message.
+    throw new Error(
+      'server.cors: allowCredentials cannot be combined with the origin "*" - name the origins instead',
+    );
+  }
+  const host = String(raw?.["host"] ?? "127.0.0.1");
+  // `auth.mode=none` is documented as "loopback only", and an unauthenticated listener that holds
+  // SAP credentials is a foothold for anyone on the network. Nothing checked the host before, so
+  // `transport=http` + `host=0.0.0.0` + no auth block served every tool to the LAN.
+  if (transport === "http" && auth.mode === "none" && !isLoopbackHost(host)) {
+    throw new AtlasError(
+      "E_INVALID_ARGUMENT",
+      `server.transport=http with server.auth.mode=none is only allowed on a loopback listener, and server.host is "${host}"`,
+      "Set server.auth to apiKey or jwt, or bind server.host to 127.0.0.1 / ::1.",
+      { host },
+    );
+  }
+  return {
+    name: String(raw?.["name"] ?? "abap-atlas"),
+    logLevel: String(raw?.["logLevel"] ?? process.env["ABAP_ATLAS_LOG"] ?? "info"),
+    transport,
+    host,
+    port: Number(raw?.["port"] ?? 3000),
+    auth,
+    forwardBearer: raw?.["forwardBearer"] === true,
+    cors: {
+      allowedOrigins,
+      allowCredentials,
+      maxAgeSeconds: Number(corsRaw["maxAgeSeconds"] ?? 600),
+    },
+    output: parseOutput(raw?.["output"]),
+  };
+}
+
+/**
+ * `server.output.format`: the answer format a tool uses when the call does not name one.
+ *
+ * A value this server does not implement is refused at load time rather than defaulted, because a
+ * deployment that wrote `"format": "yaml"` would otherwise silently get Markdown back.
+ */
+function parseOutput(raw: unknown): OutputConfig {
+  const source = (raw ?? {}) as Record<string, unknown>;
+  const format = String(source["format"] ?? "json").toLowerCase();
+  if (format !== "md" && format !== "json") {
+    throw new AtlasError(
+      "E_INVALID_ARGUMENT",
+      `server.output.format must be "md" or "json", got ${JSON.stringify(source["format"])}`,
+      'Use "md" for compact readable text, or "json" for the structured document.',
+      { format: source["format"] },
+    );
+  }
+  return { format };
+}
+
+interface LoadedConfig {
+  config: HostConfig;
+  path: string;
+  warnings: string[];
+}
+
+function originOf(url: string, where: string): string {
+  try {
+    return new URL(url).origin;
+  } catch {
+    throw new AtlasError(
+      "E_INVALID_ARGUMENT",
+      `${where} is not a valid URL: ${url}`,
+      "Write a full http:// or https:// URL.",
+    );
+  }
+}
+
+export function loadConfig(explicitPath?: string): LoadedConfig {
+  const path = findConfigPath(explicitPath);
+  let raw: string;
+  try {
+    raw = readFileSync(path, "utf8");
+  } catch {
+    throw new AtlasError(
+      "E_INVALID_ARGUMENT",
+      `cannot read configuration ${path}`,
+      "Check the path and its permissions; `abap-atlas.config.example.jsonc` shows the shape that file must have.",
+    );
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stripJsonc(raw));
+  } catch (error) {
+    throw new AtlasError(
+      "E_INVALID_ARGUMENT",
+      `configuration ${path} is not valid JSON: ${(error as Error).message}`,
+      "JSONC allows comments and trailing commas but not single quotes; fix the syntax where the parser said it failed.",
+    );
+  }
+
+  const root = parsed as Record<string, any>;
+  if (!Array.isArray(root["systems"]) || root["systems"].length === 0) {
+    throw new AtlasError(
+      "E_INVALID_ARGUMENT",
+      "configuration has no systems[]",
+      "Add at least one system entry.",
+    );
+  }
+
+  const warnings: string[] = [];
+  const allowedOrigins = new Set<string>();
+  const systems: HostSystemEntry[] = root["systems"].map((entry: any, index: number) => {
+    const id = String(entry?.id ?? "").trim();
+    if (!id) {
+      throw new AtlasError(
+        "E_INVALID_ARGUMENT",
+        `systems[${index}] has no id`,
+        "Give every entry of `systems` an `id` - it is the value tools take as `system`.",
+      );
+    }
+    const endpoint = entry?.endpoint ?? {};
+    if (!endpoint.url) {
+      throw new AtlasError(
+        "E_INVALID_ARGUMENT",
+        `system "${id}" has no endpoint.url`,
+        "Add `endpoint.url` with scheme, host, port and base path.",
+      );
+    }
+    const endpointUrl = String(endpoint.url).replace(/\/+$/, "");
+    allowedOrigins.add(originOf(endpointUrl, `system "${id}" endpoint.url`));
+    const auth = parseAuth(entry.auth, entry.id);
+    if (auth.type === "oauth2") {
+      allowedOrigins.add(originOf(auth.tokenUrl, `system "${id}" auth.tokenUrl`));
+    }
+    return {
+      id,
+      mode: normalizeMode(entry.mode),
+      endpointUrl,
+      auth,
+    };
+  });
+
+  const config: HostConfig = {
+    server: parseServer(root["server"]),
+    ...(root["defaultSystem"] ? { defaultSystem: String(root["defaultSystem"]) } : {}),
+    systems,
+    allowedOrigins,
+  };
+
+  if (config.defaultSystem && !systems.some((s) => s.id === config.defaultSystem)) {
+    warnings.push(
+      `defaultSystem "${config.defaultSystem}" is not a configured system; the first system will be used.`,
+    );
+  }
+
+  return { config, path, warnings };
+}
+
+/** The inbound shared secret, resolved from its reference. */
+export async function resolveInboundApiKey(config: HostConfig): Promise<string | undefined> {
+  return config.server.auth.mode === "apiKey"
+    ? resolveSecret(config.server.auth.apiKey)
+    : undefined;
+}
+
+export function defaultSystemId(config: HostConfig): string {
+  if (config.defaultSystem && config.systems.some((s) => s.id === config.defaultSystem)) {
+    return config.defaultSystem;
+  }
+  return config.systems[0]!.id;
+}

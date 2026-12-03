@@ -1,0 +1,8 @@
+---
+description: abap-atlas repository rules (TypeScript MCP server for SAP ABAP over ADT)
+globs: ["**/*.ts", "**/*.md", "**/*.json", "**/*.jsonc"]
+alwaysApply: true
+---
+
+Read [AGENTS.md](../../AGENTS.md) first. It is the single source of repository instructions, and no
+rule is repeated here. The `globs` above only decide when Cursor attaches this pointer.

@@ -1,0 +1,300 @@
+/**
+ * abap-atlas configuration.
+ *
+ * Copy this file to `abap-atlas.config.jsonc` and replace the placeholder hosts and clients. JSON
+ * with comments and trailing commas is accepted.
+ *
+ * Nothing in this file is a credential: `auth` names *how* a system signs in, and the user, the
+ * password and the OAuth client pair are asked for once by the one-time sign-in form
+ * (`adt_auth_login`) and kept in this machine's credential store.
+ *
+ * The file is looked for under two names, in this order: `abap-atlas.config.jsonc` and
+ * `abap-atlas.config.json` - in the working directory, or where `--config` / `ABAP_ATLAS_CONFIG`
+ * points.
+ *
+ * The binary personal trial starts this `defaultSystem` only: the other entries are ignored - not
+ * loaded and not connected - so a landscape-shaped file keeps working without editing it down.
+ * The default entry must be a development client.
+ *
+ * Full reference: docs/CONFIGURATION.md
+ */
+{
+  // The one system the binary personal trial runs. A tool call that omits `system` addresses it.
+  "defaultSystem": "s4-dev",
+
+  "systems": [
+    {
+      // Any stable id. Tools take it as the `system` argument.
+      "id": "s4-dev",
+      "label": "S/4HANA development, client 100",
+      // Optional system id of the SAP system (`R/3` name). Answers only; nothing routes by it.
+      "sid": "S4D",
+
+      // Hard ceiling on what any call may do here: dev can write, activate, transport,
+      // read data and run SQL; qas can also activate; prd is read-only.
+      "mode": "dev",
+
+      "endpoint": {
+        "url": "https://s4-dev.example.com:44300",
+        "client": "100",
+        "language": "EN",
+        // "onprem" or "cloud".
+        "systemType": "onprem",
+        // This system's own pacing, merged over `http.rateLimit`. Omit it and the global block
+        // applies; name one value and only that one is overridden here.
+        "limits": { "requestsPerSecond": 0, "burst": 0, "maxConcurrency": 6 }
+      },
+
+      // How this system signs in - a kind, never a credential. Three shapes:
+      //   - omit `auth`              -> the same as `{ "type": "basic" }`
+      //   - { "type": "basic" }      -> SAP user and password; the first call answers a one-time
+      //                                 form (`adt_auth_login`) and the password never enters the
+      //                                 conversation
+      //   - { "type": "oauth2", ... } -> the client-credentials grant: `tokenUrl` and `scope` live
+      //                                 here, the client id and secret are asked for by the same form
+      // The entry is stored on this machine as `<SID>_<CLIENT>_<USER>`; a second user on the same
+      // client is a second entry, and signing in again replaces the one this system used before.
+      "auth": { "type": "basic" },
+
+      // Per-system policy. Keys not listed are inherited from the top-level `policy`.
+      "policy": {
+        "capabilities": {
+          "read": true,
+          "write": true,
+          "activate": true,
+          "data_preview": true,
+          // Ad-hoc SELECT through the freestyle data preview. The switch only says "this surface
+          // exists here"; what a statement may say is `sqlKeywords` below.
+          "sql": true
+        },
+        // Shell-style whitelist. Reads are never restricted by this list.
+        "writePackages": ["$TMP", "Z*", "Y*"],
+        // What a create, a change and a delete may be called, matched like `writePackages`.
+        // The package decides *where* an object lives; this decides *what it is called*, which
+        // is the question a tool that changes an object it did not create has to answer. Reads
+        // and activation are never restricted by it.
+        "writeObjects": ["Z*", "Y*"],
+        // The DML/DDL keywords a statement may use. Reads (SELECT, JOIN, UNION, WITH, paging) are
+        // never managed here; only what changes data, a schema, a lock or a transaction is. The
+        // array holds the words that are *allowed*. The mode ceiling, one row per mode:
+        //
+        //   mode  ceiling
+        //   dev   all 28 keywords, listed below
+        //   qas   none: reads only, and the mode refuses a verb at load time
+        //   prd   none: reads only, and `sql` is not a prd capability at all
+        //
+        // An omitted key and [] both allow no verb in every mode, dev included: a statement verb
+        // runs only when the list names it. Narrow this dev client by deleting words from the list;
+        // ["*"] is shorthand for the mode ceiling (dev: all 28, qas and prd: none). A qas or prd
+        // system cannot list a verb: the load names the word instead of ignoring it.
+        "sqlKeywords": [
+          // data
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "MODIFY",
+          "UPSERT",
+          "MERGE",
+          "INTO",
+          "SET",
+          "VALUES",
+          // schema
+          "CREATE",
+          "DROP",
+          "ALTER",
+          "TRUNCATE",
+          "RENAME",
+          // authorisations
+          "GRANT",
+          "REVOKE",
+          // transactions
+          "COMMIT",
+          "ROLLBACK",
+          "SAVEPOINT",
+          // calls
+          "CALL",
+          "EXEC",
+          "EXECUTE",
+          // locks and everything else that is not a read
+          "LOCK",
+          "UNLOCK",
+          "FOR",
+          "IMPORT",
+          "EXPORT",
+          "SUBMIT"
+        ],
+        // The three allowlist dimensions. They start open ([] for destinations, * for requests and
+        // namespaces) so that an existing configuration does not become stricter when a key appears;
+        // narrow one only when the landscape requires it, and the refusal names the dimension.
+        // `allowedDestinations`: system ids this policy may address; [] means every declared system.
+        "allowedDestinations": [],
+        // `allowedTransportRequests`: request ids a write may be booked into; ["*"] means any.
+        "allowedTransportRequests": ["*"],
+        // `allowedNamespaces`: /NS/ prefixes an object name may carry; ["*"] means any.
+        "allowedNamespaces": ["*"]
+      },
+
+      // How the preview tools treat a statement this release cannot run as written. `repairSelectList`
+      // (default true) replaces a column the entity does not have, or takes it out, and answers which
+      // in `fixedFields`/`removedFields`.
+      "preview": { "repairSelectList": true },
+
+      // Tools hidden on this system, on top of the top-level `exclude`. `include` is the opposite:
+      // when it is present, only the tools it names are offered here.
+      "include": [],
+      "exclude": []
+    },
+    {
+      "id": "s4-qas",
+      "label": "S/4HANA quality, client 100",
+      "mode": "qas",
+      "endpoint": {
+        "url": "https://s4-qas.example.com:44300",
+        "client": "100",
+        "language": "EN",
+        // `cloud` is what makes an OAuth2 system load: the platform accepts the client-credentials
+        // token as the caller's credential. An `onprem` system still signs a person in, and loading
+        // it with `auth.type: "oauth2"` is refused with that sentence.
+        "systemType": "cloud"
+      },
+      "auth": {
+        "type": "oauth2",
+        // Where the token comes from. A cloud system accepts the token as its credential; an
+        // on-premise system does not, and is refused at load time with the reason.
+        "tokenUrl": "https://example.authentication.eu10.hana.ondemand.com/oauth/token",
+        "scope": "abap.atlas"
+      },
+      // Nothing is overridden except the three things a quality client needs: activating an
+      // object, answering data questions with a filtered SELECT, and the DML/DDL list, which stays
+      // empty: the quality matrix is reads only, and the mode refuses a statement verb.
+      "policy": {
+        "capabilities": { "activate": true, "sql": true },
+        "sqlKeywords": []
+      },
+      // A select list the preview refused is repaired and the statement runs again: a name at least
+      // 80% the same as one of the entity's columns is replaced (the answer's `fixedFields` says
+      // which), anything else is dropped (`removedFields`). Set it to false to get the system's own
+      // refusal back, with nothing rewritten.
+      "preview": { "repairSelectList": true }
+    },
+    {
+      "id": "ecc-prd",
+      "label": "ECC production, client 200",
+      "mode": "prd",
+      "endpoint": {
+        "url": "https://ecc-prd.example.com:44300",
+        "client": "200",
+        "language": "EN",
+        "systemType": "onprem"
+      },
+      "auth": { "type": "basic" },
+      // No policy block beyond the one key the matrix needs: `mode: "prd"` already limits this
+      // system to reading and the DDIC data preview, and the prd row of the DML/DDL matrix is empty.
+      // `sql` is on by default, but the prd ceiling does not carry it, so no SELECT is run on
+      // production unless the mode itself is changed.
+      "policy": {
+        "sqlKeywords": []
+      }
+    }
+  ],
+
+  // Defaults for every system. A system only lists what it changes.
+  "policy": {
+    "capabilities": {
+      "read": true,
+      "write": false,
+      "activate": false,
+      // Off by default with the rest: it reads business data. Enable it per system that may
+      // show table or view contents.
+      "data_preview": false,
+      // On by default, and safe to leave on: `policy.sqlKeywords` starts empty, so the surface
+      // exists and answers every read, while a statement verb is refused. Turn it off to remove the
+      // tool's reach entirely on a system that should not answer data questions at all.
+      "sql": true,
+      // Releasing a request is irreversible, so `write` never implies it. Off unless a system turns
+      // it on; a release keeps its own `confirm` naming the request.
+      "allowReleaseTransport": false
+    },
+    "writePackages": ["$TMP", "Z*", "Y*"],
+    // Object names a create, a change or a delete may address. `["*"]` opens the dimension; a
+    // namespaced object (`/NS/CL_X`) does not start with Z, so a deployment that writes into a
+    // namespace adds its pattern (e.g. `/NS/*`) here.
+    "writeObjects": ["Z*", "Y*"],
+    // The DML/DDL matrix a system inherits when it writes nothing itself. Empty is the safe default
+    // for every mode; a dev system lists the words it may use (see s4-dev above), and `["*"]` is the
+    // mode ceiling.
+    "sqlKeywords": []
+  },
+
+  "http": {
+    "requestTimeoutMs": 45000,
+    "longTimeoutMs": 300000,
+    "connectTimeoutMs": 10000,
+    "retries": 2,
+    "maxConcurrency": 6,
+    "traceSize": 5000,
+    // Outbound pacing for every system. `requestsPerSecond: 0` is no rate cap; `burst` is the bucket
+    // size that lets a short fan-out through, and `maxConcurrency` caps in-flight requests. A system
+    // overrides any of the three with `endpoint.limits`.
+    "rateLimit": { "requestsPerSecond": 0, "burst": 0, "maxConcurrency": 6 }
+  },
+
+  // Tools that stay out of the default list. Anything a deployment does not want its agent to see
+  // — a technology it does not use, an operation nobody should call here — is named here and is
+  // then not registered at all: it never reaches tools/list. Removing a line offers it again.
+  "exclude": [],
+
+  // Where the per-system journal and delete backups live. One directory per system is created below
+  // this root. Omit the block to use the platform data directory (%LOCALAPPDATA%\abap-atlas\systems
+  // on Windows, ~/.abap-atlas/systems elsewhere).
+  "store": { "root": "~/.abap-atlas/systems" },
+
+  // Transport and inbound authentication.
+  //
+  // stdio (default) needs nothing: the operating system already decided who you are.
+  // http is for a shared deployment and therefore needs a listener, an inbound token and a
+  // story for which SAP user a call runs as.
+  "server": {
+    "logLevel": "info",
+    "transport": "stdio",
+    "host": "127.0.0.1",
+    "port": 3000,
+
+    // none   no check: only for a loopback listener on a machine you control
+    // apiKey a shared secret in `Authorization: Bearer …` or `x-api-key`
+    // jwt    an RS256 token verified against the issuer's JWKS (XSUAA / IAS / any OIDC issuer)
+    "auth": {
+      "mode": "none"
+      // "mode": "apiKey",
+      // "apiKey": "env:ABAP_ATLAS_API_KEY"
+      // "mode": "jwt",
+      // "jwksUrl": "https://example.authentication.eu10.hana.ondemand.com/token_keys",
+      // "issuer": "https://example.authentication.eu10.hana.ondemand.com/oauth/token",
+      // "audience": "abap-atlas",
+      // "requiredScopes": ["atlas.read"]
+    },
+
+    // Hand the caller's own bearer token to SAP, so every request runs under that user's
+    // authorisations instead of a shared technical user. Needs auth.mode jwt or apiKey.
+    "forwardBearer": false,
+
+    // Browser access. Empty by default: the endpoint answers with the user's SAP credential, so a
+    // page in any origin that could call it would be a CSRF surface. Name the origins instead.
+    "cors": {
+      "allowedOrigins": [],
+      "allowCredentials": false,
+      "maxAgeSeconds": 600
+    },
+
+    // The answer format of every tool call: "json" for the structured document, "md" for compact
+    // text. No tool accepts a `format` argument, so this line is the only place the shape is
+    // decided for the whole deployment. Omitted, the server answers json.
+    "output": { "format": "json" }
+  },
+
+  "cache": {
+    "sourceTtlMs": 15000,
+    "metadataTtlMs": 60000,
+    "discoveryTtlMs": 600000
+  }
+}
