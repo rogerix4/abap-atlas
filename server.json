@@ -1,0 +1,28 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-09-29/server.schema.json",
+  "name": "io.github.rogerix4/abap-atlas",
+  "description": "MCP server for SAP ABAP over ADT: objects, quality gates, transports, diagnostics, data",
+  "version": "1.0.0",
+  "repository": {
+    "url": "https://github.com/rogerix4/abap-atlas",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "abap-atlas",
+      "version": "1.0.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "ABAP_ATLAS_CONFIG",
+          "description": "Path to the abap-atlas.config.jsonc file that declares the SAP systems, auth modes, and policies. When unset, the server looks for abap-atlas.config.jsonc in the working directory.",
+          "isRequired": true,
+          "isSecret": false
+        }
+      ]
+    }
+  ]
+}

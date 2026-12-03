@@ -1,0 +1,9 @@
+# A checkout on Windows must not rewrite the files it did not intend to change: the sources are
+# stored with LF, and Git converts them on checkout only where a tool needs it.
+* text=auto eol=lf
+
+# Binary assets keep their bytes.
+*.png binary
+*.jpg binary
+*.ico binary
+*.tgz binary

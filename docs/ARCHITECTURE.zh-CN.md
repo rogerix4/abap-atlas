@@ -1,0 +1,216 @@
+[English](ARCHITECTURE.md) · **简体中文**
+
+# 架构
+
+一次调用由哪个模块作答、每个模块守住哪条规则，以及系统内 bridge 是如何构建与部署的。可配置的行为见
+[配置](CONFIGURATION.zh-CN.md)，工作流程见 [开发](DEVELOPMENT.md)，同样结构的图见
+[图](DIAGRAMS.zh-CN.md)。
+
+## 1. 分层
+
+包分两部分。薄 Node 宿主承载进程、MCP 传输与配置；原生核心承载工具目录、ADT 协议、策略与执行。
+
+```text
+MCP adapter    mcp/: binds tools, resources and prompts to the native server
+Host state     core/: configuration discovery, inbound JWT auth, HTTP server
+Primitives     kernel/: errors, outbound HTTP/HTTPS, log, version, process bridge
+Native core    native/<platform>/: the native server: catalogue, ADT, policy, execution
+```
+
+宿主只有一个方向：`mcp` 与 `core` 使用 `kernel`，`cli` 把它们装配起来，`kernel` 不再 import 本仓库的
+其它模块。`npm run arch:gate` 在静态导入图上断言这一点：`kernel` 处在最底层，图上没有环。原生核心不
+import 宿主；宿主启动该二进制，两者以 JSON 行在 stdin/stdout 上通信，所以适配层背后的二进制可以单独
+替换。
+
+下面写的是宿主的 `src/` 源码布局。发布包里带的是编译后的 `dist/`，结构与它一一对应，只是 `.ts` 换成
+`.js`；两棵树里的 `native/<platform>/` 都放该平台的原生可执行文件，运行时不再需要别的东西。
+
+```text
+src/
+  index.ts             entry: serve / doctor / secret
+  cli.ts               CLI dispatch, stdio/HTTP setup, host bridge wiring
+  mcp/                 MCP adapter: server assembly, request forwarding
+  core/                config discovery, inbound JWT auth, HTTP server
+  kernel/              errors, outbound HTTP/HTTPS, log, version, RustServer IPC
+  native/<platform>/   the native server and its manifest
+```
+
+## 2. 不变量
+
+以下规则在代码中实现，并由离线测试覆盖。破坏其中一条是缺陷，不是权衡。
+
+1. 写入前先持有 SAP 锁；handle 只来自 LOCK 应答，并立即持久化。
+2. 回读写入的版本并比较。差异是失败，从不是警告。
+3. 激活返回 `2xx` 不代表已激活；要重新读取未激活清单。
+4. 检查只看到已保存的版本；请求体里的源码不会被检查。
+5. 先读对象文档再读源码：读取已删除对象的源码会产生 dump，而不是 `404`。
+6. 文本池的语言键是一个字符（经典文本池中 `1` 是中文）。
+7. 可传输对象删除后仍保留 `TADIR` 行；只有 `$TMP` 行会消失。
+8. `$TMP` 不需要传输请求。本服务器为自己工作创建的对象始终位于 `$TMP`。
+9. 策略在工具入口执行；没有第二条可以绕过闸门的代码路径。
+10. 出站凭据保存在纯 Rust 加密文件存储中（`adt_auth_login` / `secret set`），入站共享密钥使用引用
+    （`env:`、`file:`），从不是明文。
+11. 判定看身份，不看句子：异常 `type id`（`uriMappingError`、`ExceptionResourceNotFound`）、T100 的
+    `msgid`/`msgno`、dump 的 error kind。消息文本随登录语言变化，因此没有任何结论从措辞得出。
+
+## 3. 路由
+
+ADT 够不到的一切都以 ABAP 形式运行在一个函数组里，经一个 SOAP-RFC 端点调用。bridge 是回退，从不是
+首选。一个操作按以下顺序路由：
+
+1. ADT，当该版本公布了对应的 collection。这是所有对象类型的默认路径。
+2. 协议允许时，ADT 自身重试（接管过期锁、重拼投递类、刷新失效的锁 handle）。
+3. bridge，仅当 ADT 回答端点不存在时：`405`、`501`，或异常 `type id` 为 `uriMappingError` /
+   `ExceptionActionNotSupported`。
+
+校验错误、权限应答或写入时的 `404` 是系统对这次请求的判定，按原样报告。
+
+## 4. Bridge
+
+有一类对象 ADT 没有资源：搜索帮助、屏幕、CUA 文档、SmartForm、Smart Style、事务码、增强点与 BAdI
+实现。对这些对象，服务器在 `$TMP` 里装一个函数组，经 SOAP-RFC 调用。bridge 是兜底，不是首选。
+
+### 4.1 安装
+
+函数组、它的顶层 include 与每个区域一个远程启用模块在同一次请求中创建并激活；单独激活任一半都会
+失败，因为函数组会生成 `SAPL<group>`。RFC 启用是对模块文档的一次 `PUT`，安装器因此留在 ADT 内，
+只用一套凭据。被取消的激活依然回 `200`，所以判定看应答正文，不看状态码。只部署操作需要的区域，
+且只在第一次。
+
+### 4.2 一次调用
+
+模块接收一个操作名与一个 JSON payload，回答状态、JSON 结果与版本。结果按组件名读取，新增一个组件
+不会移动已有组件。bridge 调用无状态，也不带会话 cookie。
+
+判据从不信任激活器自己的返回码。字典或 workbench 的激活，以对象离开未激活清单为准；`operation`
+路线读应答里的 `active`。删除同样如此：SmartForm 看 `deleted`，增强看自己的 `gone` 探针，事务码看
+`subrc`，字典看最后一个 `delete` 步。
+
+### 4.3 ABAP 语法下限
+
+桥代码会被复制进客户系统，所以必须能被 ADT 支持的最老内核（ABAP 7.31）接受。私有 core 工作区里的
+语法门禁拒绝更新的语法（`VALUE`/`CONV`/`COND`、内联声明、`lines( )`、`strlen( )`、字符串模板、`&&`、
+`WITH EMPTY KEY`），并给出应改用的语句。
+
+### 4.4 修复
+
+模块用一个常量回答 `VERSION`，该常量由安装器根据模块源码与共享 include 算出。SOAP fault 与版本不
+匹配走同一条路径：确保函数组存在、写入 include、创建或覆盖模块、设置 RFC 标志、在同一次请求中激活
+三个对象、重试一次。修复之后仍然 fault，说明模块已装上，是操作在系统内失败：答复为 `E_SAP` 并带上
+fault 原文，指向该用户此刻在 ST22 的转储。
+
+## 5. 工具表面
+
+一个工具对应一个名词或一个动词；`action` 枚举把同一个名词下的多个动词收拢在一起。
+
+| 形态 | 适用情形 |
+| --- | --- |
+| 一个名词加 `action` | 多个动词共享对象、值帮助、错误映射与应答形态 |
+| 每个动词一个工具 | 每个动词携带不同文档，合成一个 schema 会在所有地方分支 |
+| 按机制分开 | 独立使用的只读检查，而不是对对象的改动 |
+
+每个工具和每个 action 在原生核心构建的目录里都有且只有一条记录，带 `kind`、`group`、`summary` 与
+`status`。目录是 `adt_catalog_search` 的应答来源；核心会拒绝点名不存在工具或 action 的调用。
+
+工具声明 `annotations`（`readOnlyHint`、`destructiveHint`、`idempotentHint`、`openWorldHint`）。没有
+工具声明 `outputSchema`：每个工具按 `server.output.format` 回答 Markdown 或 JSON，那份文档就是应答
+正文。一次应答只携带一种表示。没有工具接受 `format` 参数，由部署决定一次。
+
+### 5.1 资源与 prompt
+
+```text
+adt-atlas://{system}/discovery
+adt-atlas://{system}/{type}/{name}
+adt-atlas://{system}/{type}/{name}/source
+adt-atlas://{system}/{type}/{name}/outline
+```
+
+scheme 是 `adt-atlas` 而不是 `adt`：SAP 自己的 ADT 服务器用 `adt://` 表示它的虚拟文件系统，而一个
+客户端每个 scheme 只允许一个提供者。应答里出现的 `adt://` 链接来自 SAP。
+
+内置三个 prompt：`adt_review`、`adt_implement_from_fs`、`adt_explain`。
+
+## 6. 往返次数
+
+| 规则 | 实现 |
+| --- | --- |
+| 一次调用回答一个任务，而不是一个端点 | 编排工具取回元数据、源码、大纲与状态，再合并成一次应答 |
+| ADT 没有批量端点时在服务器端批量 | 检查与激活接受对象数组，在调用内部逐个提交 |
+| 只回答被问到的内容 | `maxBytes`、`maxResults`、`offset`、`limit` |
+| 缓存两次调用之间不可能变的东西 | discovery 10 分钟，对象元数据 60 秒，源码按存储的 ETag 做条件 GET |
+| 一次应答里不取同一个对象两次 | 正在进行的 GET 会被复用 |
+| 保护上下文 | 每次应答有上限；宁可少给条目，也不给被截断的文本 |
+| 控制节奏 | 每个系统一个并发上限与一个令牌桶；`429` 按 `Retry-After` 暂停该系统 |
+
+## 7. 稳定性
+
+### 7.1 锁
+
+每个对象一把 SAP 锁，由多条路径共享：一个类的主源码与它的 include 是同一个对象。锁是引用计数的，
+解锁等一秒并重新检查计数，失败的写入立即解锁并等待应答。其他会话持有的锁回答 `E_LOCKED` 并给出
+清除它的动作；没有 handle 的残留锁只能靠会话超时或 `SM12` 清除，`adt_lock action=gc_run` 会说明
+属于哪种情况。
+
+### 7.2 会话
+
+每个系统一个 cookie jar 与一个 CSRF 令牌。带新令牌的 `403` 触发一次刷新与一次重试。连续三次 `401`
+会封锁该系统直到 `adt_session_reset`，因此错误凭据不会把账号锁死。
+
+令牌在需要它的那个请求的会话类型中获取：令牌只在签发它的会话中被接受。无状态获取会丢掉
+`sap-contextid`，因此一旦有状态读取建立了上下文，无状态取到的令牌就属于另一个会话，8.16 会对冷进程
+的每次写入回答 `403` 与 CSRF 校验失败。因此预检会发送上下文。
+
+### 7.3 条件写入
+
+`adt_object_write` 接受期望的 ETag 并发送 `If-Match`；`412` 回答 `E_STALE_WRITE`，而不是覆盖一份没人
+读过的草稿。写入替换的是未激活版本，因此匹配的标签是未激活版本的标签。拒绝信息会列出两个版本，
+调用方因此能区分并发编辑与未读草稿。成功的写入返回系统当前持有的标签，因此条件写入可以连续链式
+执行，中间不需要读取。
+
+### 7.4 传输
+
+可传输包中的对象需要绑定到它的请求，写入边界会重新校验这个绑定；没有绑定时回答
+`E_TRANSPORT_REQUIRED`。服务器从不自行挑选请求。
+
+### 7.5 网络
+
+连接、普通与长任务超时是分开的；激活、ATC、ABAP Unit 与生成的报表使用长档。只有 GET 与 HEAD 会在
+`502`、`503`、`504` 与连接重置时重试两次。写入永不重放。写入上下文（对象 URI、锁 handle、请求号、
+截止时间）由服务器构建，绝不从调用参数拼装。
+
+### 7.6 错误
+
+错误码是 `src/kernel/errors.ts` 中的封闭联合；新的失败必须先在那里命名。每个错误携带一个
+`nextAction`。SAP 的原始文本与消息号原样保存在 `details` 中，从不翻译，也从不被猜测替换。
+
+`E_SAP` 表示 ABAP 系统回答了一个错误。`E_INTERNAL` 是服务器自己指派的唯一错误码：一个普通
+JavaScript 错误逃出了工具边界，因此这是本服务器的缺陷，而不是系统应答。裸的 `throw new Error` 只允许
+在边界会转换它的地方出现，其上一行用 `// internal-invariant: <why>` 说明原因；缺少该标记会被错误
+契约闸门报告。
+
+### 7.7 可观测性
+
+`adt_http_log` 返回本服务器最近的交换：方法、脱敏后的路径与查询、状态、耗时、媒体类型与脱敏正文。
+它是服务器自己的请求日志，不是 ABAP 运行时跟踪。日志从不保存 header。正文按媒体类型解析（XML 给树、
+JSON 给对象），只保留前 2 KB，可解析的片段会注明被截断；解析不了的给文本片段。日志在内存中，只保留
+最近 5000 条（`http.traceSize`），进程启动时为空；`ring` 报告当前持有量与为空的原因。
+
+`doctor` 打印配置路径、每个系统生效的策略、台账与备份根目录以及连通性摘要，然后释放本进程持有的锁。
+
+### 7.8 证明删除
+
+删除是对系统的一个断言，因此用两个证人确认两次：对象文档与源码读取都报告对象已不存在，两轮之间
+清空缓存。不带包引用的文档不是一个对象：类型注册表会为仓库已不认识的名称提供一个 stub。`404` 会被
+短暂缓存，让一次突发检查合并，同时不会让"不存在"粘住。回读在任何内容被报告为完成之前运行，因此
+熬过调用的对象会被报告为仍存在，并可以重试。
+
+## 8. 审计台账与备份
+
+每个变更都会追加到本地台账。它不是策略闸门，也没有工具回读它；它只用于事后追溯一次改动。目录结构、
+记录字段、备份文件集与保留规则见 [配置第 7 节](CONFIGURATION.zh-CN.md#7-审计台账与备份)。
+
+## 9. 策略模型
+
+策略属于系统，而不是服务器：同一个进程里，开发系统可以可写而生产系统只读。根 `policy` 是模板，
+`systems[].policy` 只写差异，两者在加载时合并进该系统自己的副本。模式矩阵与写入范围的键见
+[配置](CONFIGURATION.zh-CN.md)。

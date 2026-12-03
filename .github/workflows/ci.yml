@@ -1,0 +1,101 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: verify
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            node: 22
+          - os: ubuntu-latest
+            node: 24
+          - os: windows-latest
+            node: 22
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Format check
+        run: npm run format:check
+
+      - name: Typecheck source and gates
+        run: npm run check
+
+      - name: Gates
+        run: npm run gates
+
+      - name: Build
+        run: npm run build
+
+      - name: Verify the entry point exists
+        shell: bash
+        run: test -f dist/index.js
+
+      - name: Verify the published file list
+        run: npm pack --dry-run
+
+      # Each platform directory is a published pair: one `atlas-server.single` and the manifest that
+      # describes it. A clone carries what the release committed, so this checks exactly the bytes a
+      # user would receive - on every run, not only when someone remembers to.
+      - name: Every native platform matches its manifest
+        shell: bash
+        run: |
+          found=0
+          for directory in src/native/*/; do
+            [ -d "$directory" ] || continue
+            platform="$(basename "$directory")"
+            if [ ! -f "$directory/manifest.json" ]; then
+              echo "::error title=$platform has no manifest::$directory carries no manifest.json"
+              exit 1
+            fi
+            found=$((found + 1))
+            node scripts/manifest.mjs --platform "$platform" --directory "$directory"
+          done
+          if [ "$found" -eq 0 ]; then
+            echo "::error title=no native artefact::src/native carries no platform directory"
+            exit 1
+          fi
+
+  # A single required check for branch protection: the matrix job name changes with the matrix,
+  # this one does not.
+  ci:
+    name: ci
+    needs: verify
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail when any verify job failed
+        run: |
+          if [ "${{ needs.verify.result }}" != "success" ]; then
+            echo "verify result: ${{ needs.verify.result }}"
+            exit 1
+          fi

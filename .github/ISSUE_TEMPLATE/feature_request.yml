@@ -1,0 +1,40 @@
+name: Feature request
+description: A capability, object type or action that is missing or incomplete.
+title: "feature: "
+labels: ["capability"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What an agent cannot do today, and what it has to do instead.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed surface
+      description: The tool and action name, the parameters, and the answer shape.
+    validations:
+      required: true
+  - type: textarea
+    id: contract
+    attributes:
+      label: ADT contract
+      description: The collection, media type or SAP API that would serve it. Name the release that advertises it.
+  - type: dropdown
+    id: implementation
+    attributes:
+      label: Implementation layer
+      options:
+        - ADT resource
+        - MCP server-side
+        - ABAP bridge
+        - Not sure
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I checked that `adt_catalog_search` does not already offer this.
+          required: true
