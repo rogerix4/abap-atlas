@@ -1,0 +1,52 @@
+# Repository settings, applied by the Probot "Settings" app (https://github.com/apps/settings).
+# Without the app this file does nothing; the same values can be set by hand under
+# Settings > General and Settings > Branches. Keep the two in step.
+repository:
+  name: abap-atlas
+  description: "MCP server for SAP ABAP over ADT: object lifecycle, code intelligence, quality gates, transports, diagnostics, application log, data and ABAP Cloud readiness"
+  homepage: https://github.com/rogerix4/abap-atlas#readme
+  topics: mcp, model-context-protocol, mcp-server, sap, abap, adt, sap-btp, abap-cloud, ai-agents, typescript
+  private: false
+  has_issues: true
+  has_projects: false
+  has_wiki: false
+  has_discussions: true
+  has_downloads: true
+  default_branch: main
+  allow_squash_merge: true
+  allow_merge_commit: false
+  allow_rebase_merge: true
+  squash_merge_commit_title: PR_TITLE
+  squash_merge_commit_message: COMMIT_MESSAGES
+  delete_branch_on_merge: true
+  # Security features are not part of this schema. Turn them on by hand under
+  # Settings > Code security: Dependabot alerts, secret scanning, push protection,
+  # private vulnerability reporting.
+
+branches:
+  - name: main
+    protection:
+      required_status_checks:
+        strict: true
+        contexts: ["ci"]
+      required_pull_request_reviews:
+        required_approving_review_count: 1
+        dismiss_stale_reviews: true
+      enforce_admins: false
+      required_linear_history: true
+      allow_force_pushes: false
+      allow_deletions: false
+
+labels:
+  - name: bug
+    color: d73a4a
+    description: Something answered ok and was not true, or a call failed unexpectedly
+  - name: capability
+    color: 1d76db
+    description: A new object type, action or ADT resource
+  - name: documentation
+    color: 0075ca
+    description: A public document whose facts no longer match the code
+  - name: security
+    color: b60205
+    description: Policy bypass, false success or credential exposure

@@ -1,0 +1,39 @@
+# Dependency updates. The server is published with a lockfile, so a stale transitive dependency is
+# a supply-chain fact rather than a local annoyance.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Etc/UTC
+    open-pull-requests-limit: 5
+    versioning-strategy: increase-if-necessary
+    groups:
+      # A single PR for the type-only packages keeps the noise down; a runtime dependency stays on
+      # its own PR so it can be reviewed against the ADT contract it implements.
+      types:
+        patterns:
+          - "@types/*"
+        dependency-type: development
+      development:
+        dependency-type: development
+        exclude-patterns:
+          - "@types/*"
+    commit-message:
+      prefix: "deps"
+      include: scope
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Etc/UTC
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "ci"
+      include: scope
