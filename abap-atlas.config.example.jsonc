@@ -141,10 +141,9 @@
 
       // How the preview tools treat a statement this release cannot run as written. `repairSelectList`
       // (default true) replaces a column the entity does not have, or takes it out, and answers which
-      // in `fixedFields`/`removedFields`. `allowGroupByRewrite` (default true) accepts the GROUP BY a
-      // release's preview demands, whose rows are one per distinct select-list value - the answer says
-      // `distinct: true`; set it false to have `E_SQL_REWRITE` instead.
-      "preview": { "repairSelectList": true, "allowGroupByRewrite": true },
+      // in `fixedFields`/`removedFields`. `timeoutMs` (default 120000) is the per-request deadline for
+      // the data preview tools; a non-positive value keeps the session's long budget.
+      "preview": { "repairSelectList": true, "timeoutMs": 120000 },
 
       // Tools hidden on this system, on top of the top-level `exclude`. `include` is the opposite:
       // when it is present, only the tools it names are offered here.
@@ -181,9 +180,8 @@
       // A select list the preview refused is repaired and the statement runs again: a name at least
       // 80% the same as one of the entity's columns is replaced (the answer's `fixedFields` says
       // which), anything else is dropped (`removedFields`). Set it to false to get the system's own
-      // refusal back, with nothing rewritten. `allowGroupByRewrite` is the same kind of consent for
-      // the added GROUP BY, and it too is on unless it is turned off here.
-      "preview": { "repairSelectList": true, "allowGroupByRewrite": true }
+      // refusal back, with nothing rewritten. `timeoutMs` is the preview's own request deadline.
+      "preview": { "repairSelectList": true, "timeoutMs": 120000 }
     },
     {
       "id": "ecc-prd",

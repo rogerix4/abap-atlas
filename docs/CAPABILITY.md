@@ -188,7 +188,7 @@ stays in the chapter of its own object, so a `group` can be listed under several
 - **A17**: five switches decide what is possible here: `read` (objects and source), `write` (including transport and ATC fixes), `activate` (activation without a write), `data_preview` (business data) and `sql` (the free-form face, bounded by `sqlKeywords`). A system with no `policy` defaults to read and SQL on, write, activate and data preview off. A missing switch is named, and the refusal happens before any connection to SAP.
 - **A18**: on top of the switches, the system mode limits once more: `dev` opens read, write, activate, data preview and SQL; `qas` opens read, data preview, activate and SQL while write stays closed; `prd` allows read and data preview. The switches are evaluated before the mode: `adt_system_list` echoes the configured switches, and the mode limit takes effect at call time.
 - **A19**: `writePackages` limits the package an object lives in, `writeObjects` limits its name, both apply independently, and an undeterminable package is refused as well. A violation answers `E_PACKAGE_FORBIDDEN` or `E_OBJECT_FORBIDDEN` and `details.gate` names the gate. Reading and activating are not limited by the two lists.
-- **A20** (`adt_data_sql`): one read statement is allowed: `;` is refused, as is anything not starting with `SELECT` or `WITH`, plus any write verb or table alias `policy.sqlKeywords` does not enable. A refusal answers the error envelope (`ok:false`, code, message, nextAction). On 7.50 the preview needs an aggregating statement; the GROUP BY rewrite is the system's `preview.allowGroupByRewrite` (default `true`, and a call may pass `allowGroupByRewrite: false` to decline it) and the rows are labelled `distinct:true`, because they are one per select-list value and not the statement's rows. A `WITH` statement passes the validator but the 7.50 Web Dynpro preview refuses it, answered as `E_SQL_UNSUPPORTED` with the release limit and the rewrite to use. A refusal carries `details` (`gate` for a policy path, `rule` for a statement rule) beside `code` and `nextAction`. It also names the system's own limit (one line of at most 255 characters) and the entity's columns, carries the SAP identity (`[MSGID msgno]`) behind the sentence, and an authorisation refusal (`ADT_DATAPREVIEW_MSG 019`) says to ask for `S_TABU_NAM`/`S_TABU_DIS` instead of editing the statement. A refusal advises a grouping clause only when a grouped candidate was run and refused, and it says so. A statement no rewrite could be built for is answered with the system's own sentence rather than advice to add a clause. Measured on 8.16: a `LIKE` pattern wider than its column used to be answered with "add a GROUP BY".
+- **A20** (`adt_data_sql`): one read statement is allowed: `;` is refused, as is anything not starting with `SELECT` or `WITH`, plus any write verb or table alias `policy.sqlKeywords` does not enable. A refusal answers the error envelope (`ok:false`, code, message, nextAction). The statement is repaired only where that is provable: a pasted Open SQL shape, brackets, and a select-list name the dictionary can place or that has to be dropped; the system's own sentence travels with the refusal. A refusal carries `details` (`gate` for a policy path, `rule` for a statement rule) beside `code` and `nextAction`. It also names the system's own limit (one line of at most 255 characters) and the entity's columns, carries the SAP identity (`[MSGID msgno]`) behind the sentence, and an authorisation refusal (`ADT_DATAPREVIEW_MSG 019`) says to ask for `S_TABU_NAM`/`S_TABU_DIS` instead of editing the statement.
 - **A21** (`adt_transport` `action=arm`, `action=check`, `action=create`): `action=arm` binds an object to a request for `ttlSeconds` (30-3600, default 300) and a write or delete inside that window carries it; `action=check` answers `needsRequest`, `packageOfObject`, `holdingTotal` and `requestsTotal`, with the two lists capped at 20; `action=create` accepts `type`/`name` to look for an existing recording first, and only `force: true` creates a second request for an object already recorded. A package whose change is recorded without a request answers `E_TRANSPORT_REQUIRED`; a different request number answers `E_TRANSPORT_LOCKED` naming the request the object already has.
 - **A22** (`adt_edit_review` `action=list`, `action=keep`, `action=undo`, `action=diff_get`): every write through `adt_object_write` first records the source it replaced, per system, with an `id` carrying system, type, name and timestamp. `list` gives the records and their state; `diff_get` compares the recorded source with the object's current working area line by line; `undo` writes the recorded source back and activates by default (`activate: false` leaves a draft); `keep` only marks the record and does not touch the object.
 - **A23** (`adt_workspace` `action=pin`, `action=status_get`, `action=diff_get`, `action=list`, `action=drop`): `pin` stores a snapshot of the active source, `status_get` compares it with the working area and answers `changed`, `diff_get` gives a line diff, `list` and `drop` manage the local snapshots; a difference in blank lines or layout alone answers `changed: false`.
@@ -669,8 +669,8 @@ empty list is refused before anything is sent rather than after a round trip. **
 | K2 | `datapreview/freestyle` | Free-form data preview | ADT | read ADT ✅ | read ADT ✅ |
 | K3 | `datapreview` | Previewing CDS view data by DDL source name | ADT | read ADT ✅ | read ADT ✅ |
 
-- **K1** (`adt_data_preview`): with `source=ddic` it answers columns and rows by entity name through `POST /datapreview/ddic`; `rowNumber` is the caller's ceiling, the service answers one row more and the answer is truncated to the ceiling. Measured on both releases with `T000`: `rowNumber: 2` answers `count: 3`, the ceiling plus one row that the answer does not show.<br>With `filter` the call takes the free-form route, and the statement is `SELECT <columns> FROM <entity> WHERE <filter>`. `columns` defaults to `*`; on a release that refuses a bare `*` (7.50) the entity's columns are read from the same release's DDIC preview and substituted, which the answer records as `star` in `rewritten`. Naming `columns` without a filter composes `SELECT <columns> FROM <entity>` the same way. `allowGroupByRewrite` is the consent for the one repair whose rows are not the statement's rows: it is the system's `preview.allowGroupByRewrite`, default `true`, and a call may decline it with `false`. Every other repair runs without being asked, as in `adt_data_sql`. An answer that needed a repair carries `rewritten` and `note`, and the composed statement under `statement`. `source=cds` reads the same row document by DDL source name.
-- **K2** (`adt_data_sql`): executes one read-only `SELECT`; a write statement is refused by `policy.sqlKeywords` before the request. The statement is normalised first: a trailing `;`, the caller's own `INTO` target and an `UP TO n ROWS` are removed before it is sent, and the number becomes the effective cap. The answer carries `rewritten` (the repairs applied, in order: `semicolon`, `into`, `up-to`, `paren`, `group-by`, `star`) and a `note` that says what changed; neither appears when the statement that travelled is the one that was sent. When more than one candidate was tried it carries `attempts` (candidate and status) and `rowNumber` is the cap actually used; a statement that release cannot run at all (an aggregate, `WITH`, or one wider than the line it embeds) is answered with `E_SQL_UNSUPPORTED`. Statement length, column names and bracket style are covered in chapter 14. Measured: 7.50 answers a bare `SELECT` with `rewritten: ["group-by"]` and a `note` saying it grouped by the select list itself, 8.16 answers the same statement unchanged (`route: freestyle`, no `rewritten`), and both honour `rowNumber` (`UP TO n ROWS` in the `executedQuery`).
+- **K1** (`adt_data_preview`): with `source=ddic` it answers columns and rows by entity name through `POST /datapreview/ddic`; `rowNumber` is the caller's ceiling, the service answers one row more and the server truncates the rows to the ceiling.<br>With `filter` the call takes the free-form route, and the statement is `SELECT <columns> FROM <entity> WHERE <filter>`. Naming `columns` without a filter stays on the entity route: the answer is projected to those columns here, and a missing column is refused with the entity's columns. An answer that needed a repair carries `rewritten` and `note`, and the composed statement under `statement`. When the answer carries them, `totalRows` and `queryExecutionTime` are returned as the service reported them; `rowNumber` caps returned rows, not rows scanned. Every preview request uses `preview.timeoutMs` (default 120 s). `source=cds` reads the same row document by DDL source name.
+- **K2** (`adt_data_sql`): executes one read-only `SELECT`; a write statement is refused by `policy.sqlKeywords` before the request. The statement is normalised first: a trailing `;`, the caller's own `INTO` target and an `UP TO n ROWS` are removed before it is sent, and the number becomes the effective cap. The answer carries `rewritten` (the repairs applied, in order: `semicolon`, `into`, `up-to`, `paren`, `select-list`, `select-list-entity`) and a `note` that says what changed; neither appears when the statement that travelled is the one that was sent. When more than one candidate was tried it carries `attempts` (candidate and status) and `rowNumber` is the cap actually used; a statement that release cannot run at all (an aggregate, `WITH`, or one wider than the line it embeds) is answered with `E_SQL_UNSUPPORTED`. Statement length, column names and bracket style are covered in chapter 14. A bare `SELECT <columns> FROM <entity>` (nothing after the entity; `*` allowed) travels through `POST /datapreview/ddic` as `route: ddic`: that route executes plain SQL on every release, including 7.50 where freestyle only executes `GROUP BY`, and its answer is projected to the requested columns here with the same dictionary select-list repair. A statement with a clause goes to freestyle: measured, 8.16 answers it unchanged (`route: freestyle`, no `rewritten`) and honours `rowNumber` (`UP TO n ROWS` in the `executedQuery`); a release whose freestyle preview refuses the statement answers with its own sentence and the entity's columns.
 - **K3** (`adt_data_preview` `source=cds`): reads a DDL source through `POST /datapreview/cds` (parameter `ddlSourceName`) and answers columns and rows, with the route field `route: cds`.
 
 ## 12. Bridge (RFC)
@@ -730,13 +730,18 @@ rest of the chapter.
 ### 14.1 Backend differences
 
 - The entity route (`POST /datapreview/ddic`) takes an entity name and no clause, and executes plain
-  SQL: `adt_data_preview` without `filter` uses it for the first rows of a table or view.
+  SQL: `adt_data_preview` without `filter` uses it for the first rows of a table or view, and
+  `adt_data_sql` uses it for a bare `SELECT <columns> FROM <entity>`, projecting the requested columns
+  here (with the same select-list dictionary repair). Such a request carries no SQL text, so the
+  255-character freestyle line limit does not apply to it.
 - The freestyle route takes one statement. Some releases serve it with the Web Dynpro data preview,
   which executes only aggregating statements whose select list is made of field names, and which
   **ends the statement at a line break**; measured on 7.50, `OBJ_NAME` + break + `LIKE` arrives as
-  `OBJ_NAMELIKE`, and a body of two lines answers with the second line's syntax. A statement there is
-  therefore one line of at most 255 characters (`ABAP_MAX_CHAR_COUNT`), and a longer one cannot run
-  at all: it is answered as `E_SQL_UNSUPPORTED`, not as a parse error about a name.
+  `OBJ_NAMELIKE`, and a body of two lines answers with the second line's syntax. abap-atlas does not
+  rewrite a statement for that backend: a bare `SELECT` goes through the entity route instead, and a
+  statement with a clause is answered with the system's own refusal and the entity's columns. A
+  statement there is one line of at most 255 characters (`ABAP_MAX_CHAR_COUNT`), and a longer one
+  cannot run at all: it is answered as `E_SQL_UNSUPPORTED`, not as a parse error.
 - `rowNumber` is a ceiling: the service answers one row more, and the answer is cut to the ceiling.
 
 ### 14.2 Rules the client applies
@@ -770,18 +775,12 @@ the search.
 | `into` | the caller's own `INTO` target: the service wraps the statement in `INTO TABLE @DATA(...)`, so a pasted Open SQL statement is refused without this. Before `FROM` the `INTO` and its target go and the `FROM` stays; after it, the rest of the statement is the target |
 | `up-to` | an `UP TO n ROWS`. 7.50 reads `UP TO` as part of a name list (`... GROUP BY MANDT UP TO 5 ROWS` answers *"the elements in the GROUP BY list must be separated using commas"*), so the clause is removed and `n` becomes the effective `rowNumber` - it narrows the cap and never widens it |
 | `paren` | the preview's lexer cannot read the brackets as written: a full-width bracket, a blank between a function name and its bracket, or a bracket touching a name. Runs on every release, and never changes a name |
-| `group-by` | the release's preview is the Web Dynpro component, the statement carries no `GROUP BY`, and its shape is one `SELECT <columns> FROM <entity> [WHERE] [ORDER BY]` |
-| `star` | the release's preview is the Web Dynpro component and the selection is a bare `*`, which that backend refuses and which cannot be written into `GROUP BY` either. The columns come from the same release's DDIC preview, so the replacement is the dictionary's answer |
-
-A grouping clause names the select list and nothing else, so an answer keeps exactly the columns that
-were asked for. `*` is replaced by the entity's columns first, and when that backend then still wants a
-`GROUP BY`, the two repairs are applied together (`star` + `group-by`).
+| `select-list` / `select-list-entity` | a projection name the entity does not have is replaced by the dictionary's closest column (80% or closer), dropped, or the projection is filled from the entity's own columns when nothing exists |
 
 Not rewritten, and answered with the system's own refusal or with `E_SQL_UNSUPPORTED`: an aggregate
-(`COUNT`, `SUM`, `MIN`, `MAX`, `AVG`, ...; 7.50's preview reads every entry of the select list as a
-field name, so no syntax makes one run there), `WITH`, `ORDER BY ... DESC`, a table alias, a join, a
-subquery, `UNION`, `FOR ALL ENTRIES`, `HAVING`, `DISTINCT` without a grouping clause, and any statement
-that does not fit the 255-character line that backend embeds.
+(`COUNT`, `SUM`, `MIN`, `MAX`, `AVG`, ...), `WITH`, `ORDER BY ... DESC`, a table alias, a join, a
+subquery, `UNION`, `FOR ALL ENTRIES`, `HAVING`, and any statement that does not fit the
+255-character line the backend embeds.
 
 ### 14.4 Parentheses and whitespace
 
@@ -798,16 +797,13 @@ moves, so a repaired statement means what the caller wrote.
 
 - `rewritten` is present exactly when the statement that travels is not the one that was sent, and the
   note says what changed; the array names each repair in the order it was applied (`semicolon`, `into`,
-  `up-to`, `paren`, `group-by`, `star`). When more than one candidate was tried, `attempts` lists each
-  one with the status the release answered (`original`, `group-by`, `star`, `star+group-by`), and
+  `up-to`, `paren`, `select-list`, `select-list-entity`). When more than one candidate was tried,
+  `attempts` lists each one with the status the release answered (`original`, `select-list`, ...), and
   `rowNumber` is the cap actually used. A refusal lists the attempts in its own sentence.
 - **`E_SQL_UNSUPPORTED`** is the refusal for a statement that release cannot run whatever its syntax:
-  an aggregate, `WITH`, or a statement wider than the one line it embeds. It names the limit, the way
-  out (read the table with `adt_data_preview`, narrow the columns, or run it on 8.16) and every candidate
-  that was tried.
+  an aggregate, `WITH`, or a statement wider than the one line it embeds. It names the limit and the
+  way out (read the table with `adt_data_preview` or narrow the columns).
 - `adt_data_preview` with a `filter` composes `SELECT <columns> FROM <entity> WHERE <filter>` and goes
   through the same repairs and the same gate, so a refusal there carries the same `rule` names; its
-  answer names the composed statement under `statement`. Naming `columns` without a filter composes
-  `SELECT <columns> FROM <entity>` the same way. The one repair whose rows are not the statement's (the
-  added `GROUP BY`) is the same `preview.allowGroupByRewrite` setting there as it is in `adt_data_sql`,
-  and a call that declines it is told the system allows it.
+  answer names the composed statement under `statement`. Naming `columns` without a filter stays on the
+  entity route: the answer is projected to the requested columns here.

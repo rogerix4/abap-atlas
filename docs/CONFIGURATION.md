@@ -62,7 +62,7 @@ omits `system` addresses the primary system: the first id in the list (the excep
 | `auth.tokenUrl` / `auth.scope` | string | `oauth2` only: the token endpoint and the scope. The client id and secret are asked for by the sign-in form like any other credential |
 | `policy` | object | Overrides the top-level defaults |
 | `preview.repairSelectList` | boolean | `true`: a select-list column the preview rejects is repaired and the statement re-run, replacing a column that is more than 80 percent similar (`fixedFields`) and removing one that is not (`removedFields`); `false` reports the SAP refusal as it came |
-| `preview.allowGroupByRewrite` | boolean | `true`: where a release's preview runs only aggregating statements, the added `GROUP BY` is accepted and the answer is labelled `distinct: true`, because those rows are one per select-list value and not the statement's; `false` answers `E_SQL_REWRITE` instead. A single call can also pass `allowGroupByRewrite: false` to decline it |
+| `preview.timeoutMs` | number | `120000`: per-request deadline for the data preview tools. A non-positive value keeps the session's long budget (`http.longTimeoutMs`) |
 | `include` / `exclude` | string[] | Per-system tool filter |
 
 An unknown `mode` is treated as `prd`, so a typo can only make a system stricter.
@@ -202,13 +202,13 @@ when the row allows it.
 | `SELECT 1 AS x` (no `FROM`) | `500`, an ABAP short dump (`E_SAP_DUMP`) |
 
 On ABAP 7.50 the freestyle node is the Web Dynpro data preview (exception namespace
-`http://www.sap.com/adt/wda/dataPreview`, type `ExceptionDataPreviewGeneral`). It executes the
-statement but embeds every line in an ABAP text literal, and a literal ends at 255 characters, so a long
-single-line statement comes back as `Unknown column name "DECI"` or `"GROU" is invalid here (due to
-grammar)`: the *line* was cut, the SQL was not refused. The client folds the statement at 255
-characters per line by whitespace (`QueryService.wrapQueryStringToAbapMaxLineLength`) and adds a space
-after every comma outside quotes, so a long `IN (...)` list can be folded. A single token longer than
-255 characters cannot be folded and is refused with its length instead of being sent cut. `GET` on that
+`http://www.sap.com/adt/wda/dataPreview`, type `ExceptionDataPreviewGeneral`). It executes only
+aggregating statements whose select list is made of field names and answers a plain `SELECT` with a
+name error. abap-atlas no longer rewrites a statement for that backend (no added `GROUP BY`, no `*`
+expansion): `adt_data_preview` without `filter` and a bare `adt_data_sql` SELECT read rows through
+the DDIC or CDS entity route.
+The node also embeds every line in an ABAP text literal of at most 255 characters; a statement wider
+than that is refused with its length (`E_SQL_UNSUPPORTED`) instead of being sent cut. `GET` on that
 node answers `405`.
 
 ```jsonc

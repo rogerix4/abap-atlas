@@ -179,7 +179,7 @@ action 名统一写成「实体 + 动词」，动词在最后：
 - **A17**：五个开关决定这台服务器能做什么：`read`（读对象与源码）、`write`（含传输与 ATC 修复）、`activate`（可以只激活不写）、`data_preview`（看业务数据）、`sql`（自由式 SQL；能写什么由 `sqlKeywords` 决定）。没配 `policy` 的系统默认：读与 SQL 开，写、激活、数据预览关。缺哪个开关就报哪个，拒绝发生在连上 SAP 之前。
 - **A18**：在能力开关之上再按系统模式限一层：`dev` 读、写、激活、数据预览与 SQL 全开；`qas` 放开读、数据预览、激活与 SQL，写始终关闭；`prd` 只允许读与数据预览。开关先于模式判定：`adt_system_list` 回显配置里的开关，模式限制在调用时生效。
 - **A19**：`writePackages` 按通配符限制对象所在的包，`writeObjects` 限制对象名，两者独立生效，包名无法确定时同样拒绝。越界分别报 `E_PACKAGE_FORBIDDEN` 与 `E_OBJECT_FORBIDDEN`，`details.gate` 指明是哪一道；读与激活不受这两个列表限制。
-- **A20**（`adt_data_sql`）：只放行一条读取语句：拒绝 `;`、非 `SELECT`/`WITH` 开头、`policy.sqlKeywords` 未启用的写动词与表别名，`details.rule` 指出是哪条规则。拒绝还会点名该系统单行 255 字符的上限与实体的列名，带上句子背后的 SAP 身份（`[MSGID msgno]`）；权限类拒绝（`ADT_DATAPREVIEW_MSG 019`）会提示申请 `S_TABU_NAM`/`S_TABU_DIS`，而不是让你改语句。只有分组候选确实跑过并被拒时，拒绝才会建议加分组，并会说明这一点；连重写都构造不出的语句回系统原话，不给加子句的建议。8.16 实测：宽于所在列的 `LIKE` 以前会被告知加 `GROUP BY`。
+- **A20**（`adt_data_sql`）：只放行一条读取语句：拒绝 `;`、非 `SELECT`/`WITH` 开头、`policy.sqlKeywords` 未启用的写动词与表别名，`details.rule` 指出是哪条规则。只在可证时改写：粘贴的 Open SQL 形状、括号、以及字典能对应或必须去掉的 select list 列名；系统原话随拒绝一起返回。拒绝还会点名该系统单行 255 字符的上限与实体的列名，带上句子背后的 SAP 身份（`[MSGID msgno]`）；权限类拒绝（`ADT_DATAPREVIEW_MSG 019`）会提示申请 `S_TABU_NAM`/`S_TABU_DIS`，而不是让你改语句。
 - **A21**（`adt_transport` `action=arm`, `action=check`, `action=create`）：`action=arm` 把对象与请求绑定 `ttlSeconds`（30-3600，默认 300），窗口内的写删自动带该请求；`action=check` 给 `needsRequest` 与 `packageOfObject`；`action=create` 可带 `type`/`name` 先查重，`force: true` 才为已记录的对象再建请求。包记录更改而未给请求时答 `E_TRANSPORT_REQUIRED`；给了别的请求号答 `E_TRANSPORT_LOCKED` 并点名该对象已有的请求。
 - **A22**（`adt_edit_review` `action=list`, `action=keep`, `action=undo`, `action=diff_get`）：每次经 `adt_object_write` 的写入先记下被替换掉的源码，记录按系统存放，`id` 带系统、类型、名字与时间戳。`list` 列出记录与处理状态；`diff_get` 把记录里的旧源码与对象当前工作区逐行比对；`undo` 写回旧源码并默认 `activate: true`，`activate: false` 只写草稿；`keep` 只标记、不改对象。
 - **A23**（`adt_workspace` `action=pin`, `action=status_get`, `action=diff_get`, `action=list`, `action=drop`）：`pin` 存活动源码快照，`status_get` 比当前工作区给 `changed`，`diff_get` 给逐行片段，`list`/`drop` 管本地快照；只差空行或排版时 `changed: false`。
@@ -651,8 +651,8 @@ action 名统一写成「实体 + 动词」，动词在最后：
 | K2 | `datapreview/freestyle` | 自由式数据预览 | ADT | 读取 ADT ✅ | 读取 ADT ✅ |
 | K3 | `datapreview` | 按 DDL 源名预览 CDS 视图数据 | ADT | 读取 ADT ✅ | 读取 ADT ✅ |
 
-- **K1**（`adt_data_preview`）：`source=ddic` 时经 `POST /datapreview/ddic` 按实体名答列与行；`rowNumber` 是调用方上限，服务自身会多答一行，答复按它截断。两个版本用 `T000` 实测：`rowNumber: 2` 答 `count: 3` ： 上限加一，其中一行不被答案展示。<br>带 `filter` 时走自由式路由，语句是 `SELECT <columns> FROM <entity> WHERE <filter>`；只给 `columns` 不给 `filter` 时拼 `SELECT <columns> FROM <entity>`。`columns` 缺省为 `*`；在拒绝 `*` 的版本（7.50）上，列名取自同一版本的 DDIC 预览并替换进去，答复在 `rewritten` 里记 `star`。`allowGroupByRewrite`（系统配置 `preview.allowGroupByRewrite`，默认 `true`；单次调用可传 `false` 撤回）是对「行不是原语句的行」那项修补（加分组）的同意，其余修补不需询问、与 `adt_data_sql` 一致；发生过修补的答复带 `rewritten` 与 `note`，并在 `statement` 里给出拼出的语句。`source=cds` 按 DDL 源名读同一份行文档。
-- **K2**（`adt_data_sql`）：执行单条只读 `SELECT`；写语句由 `policy.sqlKeywords` 在发出前拒绝。语句先归一化：末尾 `;`、自带的 `INTO` 目标与 `UP TO n ROWS` 在发出前摘掉（后者的数字变成实际上限）。答复带 `rewritten`（数组，按应用顺序：`semicolon`、`into`、`up-to`、`paren`、`group-by`、`star`）与说明改动内容的 `note`，未改写时两者都不出现；试过多个候选时带 `attempts`（候选 + 状态），`rowNumber` 是实际用的上限。那个版本无论怎么写都跑不了时（聚合、`WITH`、超过它所嵌那一行 255 字符）答 `E_SQL_UNSUPPORTED`，并列出试过的候选。语句长度、列名与括号的写法口径见第 14 章。实测：7.50 对裸 `SELECT` 答 `rewritten: ["group-by"]` 与说明它自己按选择列分组的 `note`，8.16 对同一条原样作答（`route: freestyle`，没有 `rewritten`），两者都遵守 `rowNumber`（`executedQuery` 里带 `UP TO n ROWS`）。
+- **K1**（`adt_data_preview`）：`source=ddic` 时经 `POST /datapreview/ddic` 按实体名答列与行；`rowNumber` 是调用方上限，服务自身会多答一行，服务端把答复截到上限。<br>带 `filter` 时走自由式路由，语句是 `SELECT <columns> FROM <entity> WHERE <filter>`。只给 `columns` 不给 `filter` 时仍走实体路由，答复在这里按这些列投影，缺少的列以实体列名拒绝。发生过修补的答复带 `rewritten` 与 `note`，并在 `statement` 里给出拼出的语句。服务答了 `totalRows` / `queryExecutionTime` 时原样返回；`rowNumber` 限制的是返回行数，不是扫描行数。预览请求使用 `preview.timeoutMs`（默认 120 秒）。`source=cds` 按 DDL 源名读同一份行文档。
+- **K2**（`adt_data_sql`）：执行单条只读 `SELECT`；写语句由 `policy.sqlKeywords` 在发出前拒绝。语句先归一化：末尾 `;`、自带的 `INTO` 目标与 `UP TO n ROWS` 在发出前摘掉（后者的数字变成实际上限）。答复带 `rewritten`（数组，按应用顺序：`semicolon`、`into`、`up-to`、`paren`、`select-list`、`select-list-entity`）与说明改动内容的 `note`，未改写时两者都不出现；试过多个候选时带 `attempts`（候选 + 状态），`rowNumber` 是实际用的上限。那个版本无论怎么写都跑不了时（聚合、`WITH`、超过它所嵌那一行 255 字符）答 `E_SQL_UNSUPPORTED`，并列出试过的候选。语句长度、列名与括号的写法口径见第 14 章。裸 `SELECT <columns> FROM <entity>`（实体之后没有子句，允许 `*`）经 `POST /datapreview/ddic` 走 `route: ddic`：该路由在所有版本都执行普通 SQL（包括 freestyle 只执行 `GROUP BY` 的 7.50），答复在这里按请求的列投影，select list 列名走同一套字典修补。带子句的语句才走 freestyle：实测 8.16 对其原样作答（`route: freestyle`，没有 `rewritten`）并遵守 `rowNumber`（`executedQuery` 里带 `UP TO n ROWS`）；freestyle 拒绝该语句的版本回系统原话与实体列名。
 - **K3**（`adt_data_preview` `source=cds`）：经 `POST /datapreview/cds`（参数 `ddlSourceName`）读 DDL 源并答列与行，路由字段为 `route: cds`。
 
 ## 12. Bridge（RFC 桥）
@@ -711,11 +711,13 @@ action 名统一写成「实体 + 动词」，动词在最后：
 ### 14.1 后端差异
 
 - 实体路由（`POST /datapreview/ddic`）只收实体名、不收子句，执行的是普通 SQL：`adt_data_preview` 不带
-  `filter` 时用它取表或视图的前几行。
+  `filter` 时用它取表或视图的前几行，`adt_data_sql` 对裸 `SELECT <columns> FROM <entity>` 也用它，
+  并在服务端按请求的列投影（select list 列名走同一套字典修补）。这类请求不携带 SQL 文本，因此 freestyle
+  的 255 字符单行限制不适用于它。
 - 自由式路由收一条语句。有些版本由 Web Dynpro 数据预览承担它，该预览只执行选择列表由字段名组成的聚合语句，
   并且**以换行为语句结尾**。7.50 实测：`OBJ_NAME` + 换行 + `LIKE` 到达时变成 `OBJ_NAMELIKE`，两行的请求体会
-  按第二行报语法错。因此那边的语句是一行、最多 255 个字符（`ABAP_MAX_CHAR_COUNT`），更长的根本跑不了：
-  按 `E_SQL_UNSUPPORTED` 答复，而不是按一个关于名字的解析错。
+  按第二行报语法错。abap-atlas 不再为该后端改写语句：裸 `SELECT` 改走实体路由，带子句的语句回系统原话与实体列名。
+  那边的语句是一行、最多 255 个字符（`ABAP_MAX_CHAR_COUNT`），更长的根本跑不了：按 `E_SQL_UNSUPPORTED` 答复。
 - `rowNumber` 是上限：服务会多答一行，答复按上限截断。
 
 ### 14.2 客户端采用的规则
@@ -746,16 +748,11 @@ action 名统一写成「实体 + 动词」，动词在最后：
 | `into` | 调用方自带的 `INTO` 目标：服务把语句包进自己的 `INTO TABLE @DATA(...)`，不摘掉就拒。`INTO` 在 `FROM` 之前时，连同目标一起摘掉、保留 `FROM`；在之后时，其后整段都是目标 |
 | `up-to` | `UP TO n ROWS`。7.50 把 `UP TO` 读成名字列表的一部分（`... GROUP BY MANDT UP TO 5 ROWS` 答"GROUP BY 列表的元素必须用逗号分隔"），因此整段摘掉，`n` 变成实际 `rowNumber`；只会收窄上限，不会放宽 |
 | `paren` | 预览的词法器读不了当前的括号写法：全角括号、函数名与括号之间的空白、或括号紧贴名字。所有版本都做，且从不改变名字 |
-| `group-by` | 该版本的预览是 Web Dynpro 组件、语句本身没有 `GROUP BY`，且形状是一个 `SELECT <columns> FROM <entity> [WHERE] [ORDER BY]` |
-| `star` | 该版本的预览是 Web Dynpro 组件，且选择列表就是一个 `*`；那个后端既拒 `*`，也无法把它写进 `GROUP BY`。列名取自同一版本的 DDIC 预览，因此替换的是字典自己的答复 |
+| `select-list` / `select-list-entity` | 实体没有的投影列名被替换为字典最接近的列（80% 以上）、去掉，或当所有列都不存在时改用实体的全部列 |
 
-分组子句只重复选择列表本身，因此答复恰好保留被问到的那些列。`*` 先换成实体的列；那个后端随后仍要 `GROUP BY` 时，
-两项修补一起应用（`star` + `group-by`）。
-
-不改写、按系统原话或 `E_SQL_UNSUPPORTED` 答复：聚合（`COUNT`、`SUM`、`MIN`、`MAX`、`AVG` 等。7.50 的预览把
-选择列表的每一项都当字段名读，任何语法都跑不了）、`WITH`、`ORDER BY ... DESC`、表别名、连接、子查询、
-`UNION`、`FOR ALL ENTRIES`、`HAVING`、没有分组子句的 `DISTINCT`，以及任何放不进那个后端所嵌那一行 255 字符的
-语句。
+不改写、按系统原话或 `E_SQL_UNSUPPORTED` 答复：聚合（`COUNT`、`SUM`、`MIN`、`MAX`、`AVG` 等）、`WITH`、
+`ORDER BY ... DESC`、表别名、连接、子查询、`UNION`、`FOR ALL ENTRIES`、`HAVING`，以及任何放不进所嵌那一行
+255 字符的语句。
 
 ### 14.4 括号与空白
 
@@ -768,12 +765,11 @@ action 名统一写成「实体 + 动词」，动词在最后：
 ### 14.5 同类的其它口径
 
 - 只有当真正发出的语句与被发出的那条不同时才出现 `rewritten`，`note` 说明改了什么；数组按应用顺序列出
-  每项修补（`semicolon`、`into`、`up-to`、`paren`、`group-by`、`star`）。试过不止一个候选时，`attempts`
-  逐个列出候选与版本答复的状态（`original`、`group-by`、`star`、`star+group-by`），`rowNumber` 是实际
+  每项修补（`semicolon`、`into`、`up-to`、`paren`、`select-list`、`select-list-entity`）。试过不止一个
+  候选时，`attempts` 逐个列出候选与版本答复的状态（`original`、`select-list` 等），`rowNumber` 是实际
   用到的上限。拒绝时也把试过的候选写进那句话里。
 - **`E_SQL_UNSUPPORTED`** 是"那个版本无论怎么写都跑不了"的拒绝：聚合、`WITH`、或比它所嵌那一行更宽的语句。
-  它点出限制、出路（用 `adt_data_preview` 读表、收窄列名、或换 8.16）以及每一个试过的候选。
+  它点出限制与出路（用 `adt_data_preview` 读表或收窄列名）。
 - `adt_data_preview` 带 `filter` 时拼出 `SELECT <columns> FROM <entity> WHERE <filter>`，走同一套修补与
   同一道闸门，因此那边的拒绝也带相同的 `rule` 名；答复在 `statement` 里给出拼出的语句。只给 `columns`
-  不给 `filter` 时同样拼出 `SELECT <columns> FROM <entity>`。唯一"行不是原语句的行"的修补，即加 `GROUP BY`
-  ，读的是同一项 `preview.allowGroupByRewrite`，调用方传 `false` 就是拒绝。
+  不给 `filter` 时仍走实体路由，答复在这里按请求的列投影。

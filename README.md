@@ -76,7 +76,7 @@ flowchart LR
   atlas -.->|"release: repository_dispatch"| skill
 ```
 
-Contract: server `abap-atlas` · tool prefix `adt_` · verified with `1.0.0`
+Contract: server `abap-atlas` · tool prefix `adt_` · verified with `1.0.0`, `1.0.1`
 <!-- abap-atlas:contract:end -->
 
 ## 2. Quick start
