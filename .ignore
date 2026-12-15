@@ -1,0 +1,3 @@
+# Machine-local corpora and generated graphs. They are gitignored and are not part of the code a
+# reviewer has to read; `rg` skips them unless a command targets them explicitly (`rg -u .local/…`).
+.local/

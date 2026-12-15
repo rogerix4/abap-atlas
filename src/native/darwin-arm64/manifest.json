@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "platform": "darwin-arm64",
+  "version": "1.0.0",
+  "builtAt": "2026-12-15T05:23:29.730+00:00",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "target": "aarch64-apple-darwin",
+  "files": [
+    {
+      "name": "atlas-server.single",
+      "bytes": 6234848,
+      "sha256": "17dc690025af311f05e3d30dc95ab918b0f372e42125b5ee0211425a702a4908"
+    }
+  ]
+}

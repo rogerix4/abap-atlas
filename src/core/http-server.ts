@@ -1,0 +1,421 @@
+/**
+ * Streamable HTTP transport.
+ *
+ * stdio is the default because it needs nothing: one process, one user, no listener. HTTP mode
+ * exists for the deployments stdio cannot serve (a shared instance behind a gateway, a container
+ * with many callers, a client that only speaks HTTP) and it therefore needs two things stdio gets
+ * from the operating system for free: an inbound identity and a per-caller SAP credential.
+ *
+ * Inbound: `server.auth` is `none` (loopback only), `apiKey` (a shared secret) or `jwt` (an RS256
+ * token verified against the issuer's JWKS, which is what XSUAA and IAS hand out).
+ *
+ * Outbound: with `server.forwardBearer`, the caller's own `Authorization: Bearer` becomes the SAP
+ * credential, so a request runs under that user's SAP authorisations instead of a shared technical
+ * user. An Atlas is bound to one identity (cookies, CSRF, locks), so a forwarded token gets its own.
+ */
+import { createHash } from "node:crypto";
+import {
+  createServer as createHttpServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from "node:http";
+
+import {
+  createMcpHandler,
+  localhostAllowedHostnames,
+  validateHostHeader,
+  validateOriginHeader,
+  type McpServer,
+} from "@modelcontextprotocol/server";
+
+import { verifyJwt } from "./auth.js";
+import type { CorsConfig, HostConfig } from "./config.js";
+import { log } from "../kernel/log.js";
+
+interface HttpServeOptions {
+  config: HostConfig;
+  /** Builds a server for one caller; `bearer` is the caller's token when forwarding is on. */
+  build: (bearer?: string) => McpServer;
+  /** The inbound shared secret, already resolved from its reference. */
+  apiKey?: string;
+}
+
+/** Reads the credential from either accepted header form. */
+export function bearerOf(request: Request): string | undefined {
+  const header = request.headers.get("authorization");
+  if (header?.toLowerCase().startsWith("bearer ")) return header.slice(7).trim() || undefined;
+  const apiKey = request.headers.get("x-api-key");
+  return apiKey?.trim() || undefined;
+}
+
+/** Constant-time comparison, so a wrong key cannot be recovered from response timing. */
+function sameSecret(candidate: string, expected: string): boolean {
+  const left = createHash("sha256").update(candidate).digest();
+  const right = createHash("sha256").update(expected).digest();
+  return left.length === right.length && left.equals(right);
+}
+
+/**
+ * Verifies one inbound request. Returns the caller's bearer token, which becomes the SAP
+ * credential when forwarding is on, or a refusal.
+ */
+export async function authorizeInbound(
+  request: Request,
+  config: HostConfig,
+  apiKey: string | undefined,
+): Promise<{ ok: true; token?: string } | { ok: false; status: number; message: string }> {
+  const auth = config.server.auth;
+  const token = bearerOf(request);
+  if (auth.mode === "none") {
+    // Loopback only: an open listener that holds SAP credentials is a foothold.
+    return { ok: true, ...(token ? { token } : {}) };
+  }
+  if (!token) return { ok: false, status: 401, message: "missing bearer token" };
+  if (auth.mode === "apiKey") {
+    if (!apiKey)
+      return { ok: false, status: 500, message: "server.auth.apiKey could not be resolved" };
+    if (!sameSecret(token, apiKey))
+      return { ok: false, status: 403, message: "the API key does not match" };
+    return { ok: true };
+  }
+  try {
+    const claims = await verifyJwt(token, {
+      jwksUrl: auth.jwksUrl,
+      ...(auth.issuer ? { issuer: auth.issuer } : {}),
+      ...(auth.audience ? { audience: auth.audience } : {}),
+      ...(auth.requiredScopes ? { requiredScopes: auth.requiredScopes } : {}),
+    });
+    log.debug("inbound token accepted", { subject: claims.user_name ?? claims.sub ?? "unknown" });
+    // The SAP system validates the same token; this server only proves who issued it.
+    return { ok: true, ...(config.server.forwardBearer ? { token } : {}) };
+  } catch (error) {
+    return { ok: false, status: 401, message: (error as Error).message };
+  }
+}
+
+/**
+ * The `Origin` hostnames this deployment will serve, or `undefined` when every origin is allowed.
+ *
+ * The SDK's validator compares **hostnames**, not full origins (`validateOriginHeader`: "Allowlist
+ * items are hostnames only (no scheme, no port)"), so `https://app.example` is reduced to
+ * `app.example`. The exact origin still decides whether `Access-Control-Allow-Origin` is sent, so a
+ * browser on `http://app.example` is refused by CORS even though the origin gate lets the request
+ * through: the gate exists to stop *any* foreign page from driving the server, the CORS answer
+ * decides what a browser may read.
+ *
+ * `*` is not a wildcard to the SDK (it compares literally), and it is a deliberate operator choice
+ * in this configuration, so it turns the gate off instead of silently never matching.
+ */
+function allowedOriginHostnames(cors: CorsConfig): string[] | undefined {
+  if (cors.allowedOrigins.includes("*")) return undefined;
+  const hostnames: string[] = [];
+  for (const origin of cors.allowedOrigins) {
+    try {
+      const { hostname } = new URL(origin);
+      if (hostname) hostnames.push(hostname);
+    } catch {
+      // A malformed entry cannot be matched by any browser origin; the CORS answer will ignore it too.
+    }
+  }
+  return hostnames;
+}
+
+/**
+ * Refuses requests a browser should never have been able to send.
+ *
+ * Two different attacks, one gate:
+ *
+ * - **DNS rebinding.** A page on `evil.example` resolves that name to `127.0.0.1` and posts to
+ *   `http://evil.example:<port>/mcp`. The socket arrives on loopback, so binding to `127.0.0.1`
+ *   alone does not stop it; the `Host` header still says `evil.example`. The official ABAP-side
+ *   server answers exactly this with `DNSRebindingProtectionFilter:24-56` (400 plus a JSON error
+ *   when `Host` is neither `localhost` nor `127.0.0.1`). This check is applied when
+ *   `server.auth.mode` is `none`, because that mode's whole promise is "loopback only"; an
+ *   authenticated deployment may legitimately sit behind a gateway under any hostname.
+ * - **Cross-site requests.** A browser always sends `Origin` on a cross-origin `POST`. With no
+ *   allowlist that answer has to be "no": the endpoint holds SAP credentials, and a tool call
+ *   mutates the system even when CORS stops the page from *reading* the answer. The SDK entry is
+ *   deliberately validation-free and says to put these two checks in front of it
+ *   (`createMcpHandler` documentation), which is what this function is.
+ *
+ * Returns a refusal, or `undefined` when the request may proceed.
+ */
+export function transportGuard(
+  request: IncomingMessage,
+  config: HostConfig,
+): { status: number; body: { error: string } } | undefined {
+  if (config.server.auth.mode === "none") {
+    const host = validateHostHeader(request.headers.host, localhostAllowedHostnames());
+    if (!host.ok) {
+      return {
+        status: 400,
+        body: {
+          error: `invalid Host header: ${request.headers.host ?? "(none)"}; this listener only answers to localhost`,
+        },
+      };
+    }
+  }
+  const allowed = allowedOriginHostnames(config.server.cors);
+  if (allowed !== undefined) {
+    const origin = validateOriginHeader(request.headers.origin, allowed);
+    if (!origin.ok) {
+      return {
+        status: 403,
+        body: {
+          error:
+            allowed.length === 0
+              ? `this endpoint does not accept browser requests; set server.cors.allowedOrigins to allow the origin ${request.headers.origin ?? "(none)"}`
+              : `the origin ${request.headers.origin ?? "(none)"} is not allowed; add it to server.cors.allowedOrigins`,
+        },
+      };
+    }
+  }
+  return undefined;
+}
+
+function send(
+  response: ServerResponse,
+  status: number,
+  body: string,
+  headers: Record<string, string> = {},
+): void {
+  response.writeHead(status, { "content-type": "application/json", ...headers });
+  response.end(body);
+}
+
+/**
+ * Headers every answer carries.
+ *
+ * An MCP endpoint answers JSON that a browser may render, sits behind a gateway that may forget to
+ * harden it, and holds SAP credentials in its own configuration, so the hardening belongs here
+ * rather than in the deployment: `nosniff` stops a browser from reinterpreting the body,
+ * `frame-options`/`frame-ancestors` stop it being embedded (clickjacking a tool call),
+ * `no-store` keeps tool answers out of a shared cache, and the referrer is dropped because a
+ * request path may carry an object name.
+ *
+ * HSTS depends on the transport, not on the configuration: a browser ignores it over plain HTTP, so
+ * it is sent when this connection is TLS or when a proxy in front says the browser saw HTTPS
+ * (`x-forwarded-proto: https`). A forged header can only add HSTS to a plain connection, which the
+ * browser then ignores, so trusting it costs nothing.
+ */
+function securityHeaders(options: { https: boolean }): Record<string, string> {
+  return {
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY",
+    "content-security-policy":
+      "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    "referrer-policy": "no-referrer",
+    "cache-control": "no-store",
+    "cross-origin-resource-policy": "same-origin",
+    ...(options.https
+      ? { "strict-transport-security": "max-age=31536000; includeSubDomains" }
+      : {}),
+  };
+}
+
+/** Whether the browser reached this server over TLS, directly or through a proxy. */
+function isHttps(request: IncomingMessage): boolean {
+  if ((request.socket as { encrypted?: boolean }).encrypted === true) return true;
+  const forwarded = String(request.headers["x-forwarded-proto"] ?? "")
+    .split(",")[0]
+    ?.trim()
+    .toLowerCase();
+  return forwarded === "https";
+}
+
+/**
+ * The `cache-control` an answer goes out with.
+ *
+ * The transport needs `no-transform` (a proxy must not rewrite an SSE stream) and marks its answers
+ * `no-cache`; this server needs `no-store`, because a tool answer carries SAP data and must not be
+ * written to any cache. `writeHead` would let the handler's value win, which silently dropped the
+ * `no-store` the hardening promises, so the two are combined here.
+ */
+function cacheControlFor(handlerValue: string | undefined): string {
+  const directives = new Set(
+    ["no-store", "no-cache", "no-transform"].concat(
+      (handlerValue ?? "")
+        .split(",")
+        .map((part) => part.trim())
+        .filter((part) => part.length > 0),
+    ),
+  );
+  return [...directives].join(", ");
+}
+
+/**
+ * The CORS headers for one request, or none.
+ *
+ * Nothing is sent unless `server.cors.allowedOrigins` names an origin: the endpoint is called with
+ * the user's SAP credential, so a page in any origin that could call it would be a CSRF surface.
+ * `vary: origin` goes with an allowlist even when the origin was *not* allowed, so a cache cannot
+ * hand one origin's decision to another.
+ */
+function corsHeaders(
+  origin: string | undefined,
+  cors: CorsConfig,
+  requestHeaders?: string,
+): Record<string, string> {
+  if (!origin || cors.allowedOrigins.length === 0) return {};
+  const wildcard = cors.allowedOrigins.includes("*");
+  if (!wildcard && !cors.allowedOrigins.includes(origin)) return { vary: "origin" };
+  const headers: Record<string, string> = {
+    "access-control-allow-origin": wildcard && !cors.allowCredentials ? "*" : origin,
+    vary: "origin",
+    // The streamable transport answers with a session id the browser caller has to send back.
+    "access-control-expose-headers": "mcp-session-id, mcp-protocol-version",
+  };
+  if (cors.allowCredentials) headers["access-control-allow-credentials"] = "true";
+  if (requestHeaders) {
+    // A preflight names what the real request wants; answering that is what lets the browser send it.
+    headers["access-control-allow-methods"] = "GET, POST, DELETE, OPTIONS";
+    headers["access-control-allow-headers"] = requestHeaders;
+    headers["access-control-max-age"] = String(cors.maxAgeSeconds);
+  }
+  return headers;
+}
+
+/** Adapts a Node request to the web `Request` the MCP handler takes. */
+async function toWebRequest(request: IncomingMessage): Promise<Request> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of request) chunks.push(chunk as Buffer);
+  const url = new URL(request.url ?? "/", `http://${request.headers.host ?? "127.0.0.1"}`);
+  const headers = new Headers();
+  for (const [key, value] of Object.entries(request.headers)) {
+    if (value === undefined) continue;
+    if (Array.isArray(value)) for (const item of value) headers.append(key, item);
+    else headers.set(key, value);
+  }
+  const method = (request.method ?? "GET").toUpperCase();
+  const body = method === "GET" || method === "HEAD" ? undefined : Buffer.concat(chunks);
+  return new Request(url, { method, headers, ...(body ? { body } : {}) });
+}
+
+interface HttpServerHandle {
+  port: number;
+  close: () => Promise<void>;
+}
+
+export async function serveHttp(options: HttpServeOptions): Promise<HttpServerHandle> {
+  const { config } = options;
+
+  const handle = createHttpServer((request, response) => {
+    void (async () => {
+      const started = Date.now();
+      try {
+        // Before anything else, and before any answer is shaped: a request a browser should never
+        // have sent must not reach a tool, and must not leave the hardening to the error path.
+        const harden = securityHeaders({ https: isHttps(request) });
+
+        const origin = request.headers.origin;
+        const preflight =
+          request.method === "OPTIONS" &&
+          request.headers["access-control-request-method"] !== undefined;
+        const cors = corsHeaders(
+          origin,
+          config.server.cors,
+          preflight
+            ? String(
+                request.headers["access-control-request-headers"] ??
+                  "authorization, content-type, mcp-session-id, mcp-protocol-version",
+              )
+            : undefined,
+        );
+        for (const [key, value] of Object.entries({ ...harden, ...cors }))
+          response.setHeader(key, value);
+
+        const refused = transportGuard(request, config);
+        if (refused) {
+          send(response, refused.status, JSON.stringify(refused.body));
+          log.warn("inbound request refused by the transport guard", {
+            status: refused.status,
+            origin: origin ?? "(none)",
+            host: request.headers.host ?? "(none)",
+            reason: refused.body.error,
+          });
+          return;
+        }
+        if (preflight) {
+          if (Object.keys(cors).length === 0) {
+            send(
+              response,
+              403,
+              JSON.stringify({
+                error: "this origin is not allowed; set server.cors.allowedOrigins",
+              }),
+            );
+            log.warn("cors preflight refused", { origin: origin ?? "(none)" });
+            return;
+          }
+          response.writeHead(204);
+          response.end();
+          return;
+        }
+        if (request.method === "GET" && (request.url ?? "").startsWith("/health")) {
+          send(
+            response,
+            200,
+            JSON.stringify({ ok: true, systems: config.systems.length, transport: "http" }),
+          );
+          return;
+        }
+        const webRequest = await toWebRequest(request);
+        const verdict = await authorizeInbound(webRequest, config, options.apiKey);
+        if (!verdict.ok) {
+          send(response, verdict.status, JSON.stringify({ error: verdict.message }), {
+            "www-authenticate": 'Bearer realm="abap-atlas"',
+          });
+          log.warn("inbound request refused", { status: verdict.status, reason: verdict.message });
+          return;
+        }
+        // One handler per exchange: a forwarded token is a different identity, and the server it
+        // builds dereferences that identity's own Atlas.
+        const handler = createMcpHandler(() => options.build(verdict.token), {
+          onerror: (error) => log.error("mcp handler error", { message: error.message }),
+        });
+        const answer = await handler.fetch(webRequest);
+        const body = await answer.text();
+        const answerHeaders = Object.fromEntries(answer.headers);
+        response.writeHead(answer.status, {
+          ...answerHeaders,
+          ...harden,
+          ...cors,
+          // writeHead's own headers win over setHeader, so the combined value has to be set here or
+          // the handler's `no-cache, no-transform` silently replaces the promised `no-store`.
+          "cache-control": cacheControlFor(answerHeaders["cache-control"]),
+        });
+        response.end(body);
+        log.debug("http request served", { status: answer.status, ms: Date.now() - started });
+      } catch (error) {
+        log.error("http request failed", { message: (error as Error).message });
+        if (!response.headersSent)
+          send(response, 500, JSON.stringify({ error: (error as Error).message }));
+        else response.end();
+      }
+    })();
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    handle.once("error", reject);
+    handle.listen(config.server.port, config.server.host, () => {
+      handle.off("error", reject);
+      resolve();
+    });
+  });
+  const address = handle.address();
+  const port = typeof address === "object" && address ? address.port : config.server.port;
+  log.info("http transport listening", {
+    host: config.server.host,
+    port,
+    auth: config.server.auth.mode,
+    forwardBearer: config.server.forwardBearer,
+  });
+
+  return {
+    port,
+    close: () =>
+      new Promise<void>((resolve) => {
+        handle.close(() => resolve());
+      }),
+  };
+}

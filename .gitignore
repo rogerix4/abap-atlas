@@ -1,0 +1,44 @@
+# The publication boundary: what stays on the machine that produced it.
+#
+# Two rules decide what leaves this repository, and they answer different questions:
+#
+#   - this file                what never enters version control
+#   - `package.json` `files`   what enters the npm package
+#
+# Everything ignored here is expected to exist in a working copy - the local configuration, the
+# working-copy build, run records - and to be absent from every clone and every package.
+
+# Local configuration: real hosts, clients and credential references. Copy
+# `abap-atlas.config.example.jsonc` and fill in your own values.
+abap-atlas.config.jsonc
+abap-atlas.config.json
+abap-atlas.config.local*.jsonc
+.env
+.env.*
+
+# The native server directory carries two builds per platform. `atlas-server.single[.exe]` and its
+# `manifest.json` are the published pair and are committed. Everything else in that directory is a
+# working copy or a leftover, whatever it is called: a renamed build must not slip in by changing its
+# name, so the rule is an allowlist rather than a list of names to refuse.
+src/native/*/*
+!src/native/*/atlas-server.single
+!src/native/*/atlas-server.single.exe
+!src/native/*/manifest.json
+
+# Build output, dependencies and per-run caches.
+/dist/
+node_modules/
+*.tsbuildinfo
+.eslintcache
+
+# Packages and logs produced while testing a release.
+*.tgz
+*.log
+npm-debug.log*
+
+# Editor and OS noise.
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.bak
