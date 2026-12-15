@@ -84,7 +84,7 @@ language; `docs/ARCHITECTURE.md` 7.6 lists the families.
 | `E_NOT_FOUND` | the name is not what the system holds | check the name and the type; a `list` action on the same family answers what exists |
 | `E_AUTH`, `E_AUTH_NEEDED`, `E_AUTH_REJECTED` | the credential or the sign-in | `adt_auth_login` runs the one-time form; nothing else is retried blindly |
 | `E_SESSION`, `E_CSRF`, `E_RATE_LIMITED`, `E_TIMEOUT`, `E_NETWORK`, `E_REMOTE`, `E_SAP`, `E_BRIDGE` | the conversation with the system | read the message and `nextAction`; a read is replayed once automatically, a write is not |
-| `E_SQL_REFUSED`, `E_SQL_REWRITE`, `E_SQL_UNSUPPORTED` | the statement | fix it as the message says; this preview runs one read-only line of at most 255 characters |
+| `E_SQL_REFUSED`, `E_SQL_UNSUPPORTED` | the statement | fix it as the message says; this preview runs one read-only line of at most 255 characters |
 | `E_TOOL_ERROR` | a refusal this build has not typed yet | quote the message; do not guess a cause |
 
 Nothing is sent for a refused call unless the message says something was: an argument, policy,

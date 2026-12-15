@@ -57,7 +57,7 @@ abap-atlas doctor          # connect to every system and print its effective pol
 | `auth.tokenUrl` / `auth.scope` | string | 仅 `oauth2`：令牌端点与 scope。客户端 id 与 secret 跟其他凭据一样，由登录表单问一次 |
 | `policy` | object | 覆盖顶层默认值 |
 | `preview.repairSelectList` | boolean | `true` | 预览拒绝的 select list 列名会被修正后重跑：与现有列相似度超过 80% 的直接替换（答案的 `fixedFields` 写明改成哪一列），否则移除（`removedFields`）。设为 `false` 则直接把 SAP 的拒绝报给调用方 |
-| `preview.allowGroupByRewrite` | boolean | `true` | 预览只跑聚合语句的版本上，接受补上的 `GROUP BY`，答复带 `distinct: true`：那是一行一个不同值，不是原语句的行。设 `false` 则回 `E_SQL_REWRITE`。单次调用也可以用 `allowGroupByRewrite: false` 临时拒绝 |
+| `preview.timeoutMs` | number | `120000` | 数据预览类工具的逐请求超时（毫秒） 。非正值则沿用会话的长超时预算（`http.longTimeoutMs`） |
 | `include` / `exclude` | string[] | 该系统可选使用的工具名过滤器 |
 
 未知的 `mode` 按 `prd` 处理。因此写错只会让系统更严格，绝不会更宽松。
@@ -187,13 +187,11 @@ mode 不允许的关键词是配置错误，会在加载配置时被拒绝并点
 | `SELECT 1 AS x`（无 `FROM`）                                       | `500`，一次 ABAP short dump（`E_SAP_DUMP`） |
 
 在 ABAP 7.50 上，freestyle 节点是 Web Dynpro 数据预览（异常命名空间
-`http://www.sap.com/adt/wda/dataPreview`，类型 `ExceptionDataPreviewGeneral`），它**确实会执行**语句，
-但它把语句的每一行嵌进一个 ABAP 文本字面量，而字面量到 255 字符就断了。所以长单行语句会
-以 `Unknown column name "DECI"` 或 `"GROU" is invalid here (due to grammar)` 返回：断掉的是**行**，
-不是 SQL 被拒绝。本客户端与官方控制台一样，按空白把语句折到每行 255 字符
-（`QueryService.wrapQueryStringToAbapMaxLineLength`），并在引号外的每个逗号后补一个空格，使长的
-`IN (…)` 列表变得可折行。只有单个 token 超过 255 字符（一个超长字面量）无法折行，这种情况会被
-明确拒绝并报出长度，而不是发出去被截断。对该节点发 `GET` 会得到 `405`。
+`http://www.sap.com/adt/wda/dataPreview`，类型 `ExceptionDataPreviewGeneral`），它只执行选择列表由字段名组成的
+聚合语句，普通 `SELECT` 会得到名字错误。abap-atlas 不再为该后端改写语句（不加 `GROUP BY`、不展开 `*`）：
+不带 `filter` 的 `adt_data_preview` 和裸 `adt_data_sql` SELECT 走 DDIC / CDS 实体路由读取行。该节点还把每 一行嵌进最多 255 字符的 ABAP
+文本字面量；超过的语句会被明确拒绝并报出长度（`E_SQL_UNSUPPORTED`），而不是发出去被截断。对该节点发
+`GET` 会得到 `405`。
 
 ```jsonc
 "policy": {
