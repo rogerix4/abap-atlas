@@ -131,12 +131,17 @@ The catalogue and the listing are two different sets. `tools/list` carries the c
 session reaches for on nearly every call, `adt_help`, `adt_invoke` and `adt_catalog_search` among them -
 because a listed schema is paid for on every request; every other tool
 keeps its catalogue record, its restrictions and its validation, is documented on demand by
-`adt_help`, and is called through `adt_invoke`. A direct call by name still runs.
+`adt_help`, and is called through `adt_invoke`. A call that names a folded tool by its own name is
+refused with `E_UNKNOWN`, which names `adt_invoke` and the discovery calls.
 
-Tools declare `annotations` (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`). No
-tool declares `outputSchema`: every tool answers Markdown or JSON according to `server.output.format`,
-and that document is the answer body. One answer carries one representation. No tool accepts a `format`
-argument; the deployment decides once.
+Tools declare `annotations` (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) and
+an `outputSchema`. A concise answer carries two channels: `content[].text` is a compact, self-contained
+summary and `structuredContent` is the full JSON document, attached while it stays within 16,000
+bytes. A read tool accepts `responseFormat: "concise" | "detailed"` (default `concise`); `detailed`,
+and every write tool by default, keeps the full document in `content[].text` and omits the duplicate
+`structuredContent`. `server.output.format` decides whether the text is JSON or Markdown, and
+`server.output.maxBytes` (default 96000) bounds one answer with `truncated` and a `nextAction`. No
+tool accepts a `format` argument.
 
 ### 5.1 Resources and prompts
 
@@ -241,7 +246,7 @@ reports a missing marker.
 
 `adt_http_log` answers this server's recent exchanges: method, redacted path and query, status, duration,
 media types and a redacted body. It is the server's own request log, not an ABAP runtime trace. No header
-is stored. A body is parsed by media type (XML as a tree, JSON as an object), only the first 2 KB is
+is stored. A body is parsed by media type (XML as a tree, JSON as an object), only the first 512 characters are
 kept, and a parseable fragment is noted as truncated; what cannot be parsed is returned as a text
 fragment. The log is in memory, keeps the last 5000 exchanges (`http.traceSize`) and starts empty;
 `ring` reports what it holds and why an answer is empty.
@@ -257,6 +262,20 @@ package reference is not an object: the type registry answers a stub for a name 
 knows. A `404` is cached briefly so a burst of checks collapses, without letting "does not exist" stick.
 The read-back runs before anything is reported as done, so an object that survived the call is reported
 as still present and can be retried.
+
+### 7.9 Concurrent requests, one exchange per system
+
+The native server reads one JSON-RPC message at a time but hands each request to a worker thread, so
+pipelined stdio frames or parallel HTTP requests sharing a host identity run side by side, with at
+most 32 requests in flight. Every answer carries its own `id`, so a later request may answer first
+and the caller still pairs them. Requests that touch no system (`tools/list`, `adt_help`,
+`adt_system_list`) and requests to different systems run at the same time. Requests to the same
+system take turns: its cookie jar and CSRF token sit behind one lock, so a second call waits for the
+exchange in flight instead of spending the same token twice. A handler that reaches back into its own
+system would wait on its own lock, so it is refused with `E_SESSION_BUSY` instead. A long wait (the
+sign-in form is the longest) holds only that one system's lock, and the per-system `http.rateLimit`
+and concurrency ceiling pace outbound SAP calls, not inbound requests. `xtask bench` measures those
+local round trips so their cost is visible rather than guessed.
 
 ## 8. Journal and backups
 

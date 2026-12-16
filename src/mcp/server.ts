@@ -16,17 +16,22 @@ interface ServerContext {
   rust: RustServer;
 }
 
-export function createServer(context: ServerContext): McpServer {
+export async function createServer(context: ServerContext): Promise<McpServer> {
   const { serverName, rust } = context;
+  const init = (await rust.ensureInitialized()) as { instructions?: unknown } | undefined;
+  const instructions = typeof init?.instructions === "string" ? init.instructions : undefined;
   const server = new McpServer(
     { name: serverName, version: serverVersion() },
     {
       capabilities: {
         logging: {},
-        tools: { listChanged: true },
-        resources: { listChanged: true },
-        prompts: { listChanged: true },
+        // The Rust catalogue is static for the life of a process and sends no list-changed
+        // notification, so a client must not be told to expect one.
+        tools: { listChanged: false },
+        resources: { listChanged: false },
+        prompts: { listChanged: false },
       },
+      ...(instructions ? { instructions } : {}),
     },
   );
 

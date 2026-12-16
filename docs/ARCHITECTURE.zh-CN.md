@@ -115,11 +115,15 @@ fault 原文，指向该用户此刻在 ST22 的转储。
 目录与列表是两个不同的集合。`tools/list` 只带核心工具集，也就是会话几乎每次调用都要用的那些（`adt_help`、
 `adt_invoke` 与 `adt_catalog_search` 都在其中），因为列表里的 schema
 每次请求都要付费；其余工具保留目录记录、限制与校验，参数由 `adt_help` 按需给出，调用走 `adt_invoke`。
-按名字直接调用仍然执行。
+直接用折叠工具自己的名字调用会被 `E_UNKNOWN` 拒绝，并把 `adt_invoke` 与发现调用点名出来。
 
-工具声明 `annotations`（`readOnlyHint`、`destructiveHint`、`idempotentHint`、`openWorldHint`）。没有
-工具声明 `outputSchema`：每个工具按 `server.output.format` 回答 Markdown 或 JSON，那份文档就是应答
-正文。一次应答只携带一种表示。没有工具接受 `format` 参数，由部署决定一次。
+工具声明 `annotations`（`readOnlyHint`、`destructiveHint`、`idempotentHint`、`openWorldHint`）与
+`outputSchema`。concise 应答携带两条通道：`content[].text` 是紧凑自包含的摘要，`structuredContent`
+是完整 JSON 文档，仅在序列化后不超过 16,000 字节时附带。读工具接受
+`responseFormat: "concise" | "detailed"`（默认 `concise`）；`detailed` 与所有写工具默认把完整文档放进
+`content[].text`，不再重复 `structuredContent`。`server.output.format` 决定文本是 JSON 还是
+Markdown，`server.output.maxBytes`（默认 96000）限制单条应答并带 `truncated` 与 `nextAction`。没有
+工具接受 `format` 参数。
 
 ### 5.1 资源与 prompt
 
@@ -214,7 +218,7 @@ scheme 是 `adt-atlas` 而不是 `adt`：SAP 自己的 ADT 服务器用 `adt://`
 
 `adt_http_log` 返回本服务器最近的交换：方法、脱敏后的路径与查询、状态、耗时、媒体类型与脱敏正文。
 它是服务器自己的请求日志，不是 ABAP 运行时跟踪。日志从不保存 header。正文按媒体类型解析（XML 给树、
-JSON 给对象），只保留前 2 KB，可解析的片段会注明被截断；解析不了的给文本片段。日志在内存中，只保留
+JSON 给对象），只保留前 512 个字符，可解析的片段会注明 被截断；解析不了的给文本片段。日志在内存中，只保留
 最近 5000 条（`http.traceSize`），进程启动时为空；`ring` 报告当前持有量与为空的原因。
 
 `doctor` 打印配置路径、每个系统生效的策略、台账与备份根目录以及连通性摘要，然后释放本进程持有的锁。
@@ -225,6 +229,17 @@ JSON 给对象），只保留前 2 KB，可解析的片段会注明被截断；�
 清空缓存。不带包引用的文档不是一个对象：类型注册表会为仓库已不认识的名称提供一个 stub。`404` 会被
 短暂缓存，让一次突发检查合并，同时不会让"不存在"粘住。回读在任何内容被报告为完成之前运行，因此
 熬过调用的对象会被报告为仍存在，并可以重试。
+
+### 7.9 并发请求，每个系统一次一个交互
+
+native 服务器一次读取一条 JSON-RPC 消息，但把每个请求交给一个工作线程，因此管线化的 stdio 帧或
+共享同一主机身份的并行 HTTP 请求会并行运行（同时在途不超过 32 个）。每个答案携带自己的 `id`，
+所以后发的请求可以先回答，调用方仍然能配对。不涉及系统的请求（`tools/list`、`adt_help`、
+`adt_system_list`）以及发往不同系统的请求同时运行。发往同一系统的请求轮流进行：该系统的 cookie 罐
+与 CSRF 令牌在同一把锁后面，因此第二个调用会等在途的那次交互结束，而不是把同一个令牌用两次。
+处理器若回头访问自己所在的系统，就会等在自己持有的锁上，因此改为以 `E_SESSION_BUSY` 拒绝。
+长时间的等待（最久的是登录表单）只占住某一个系统的锁；`http.rateLimit` 与每系统并发上限限制的
+是出站 SAP 调用，不是入站请求。`xtask bench` 测量这些本地往返，让代价可见而不是靠猜。
 
 ## 8. 审计台账与备份
 

@@ -342,7 +342,9 @@ with `E_AUTH ... cancelled, so nothing was sent`, a store that refuses is report
 form whose window closes untouched answers that it closed without a sign-in. When the page could not be
 opened at all (a host without a browser, or the binary started directly), the call answers at once with
 the address rather than blocking behind a form nobody was shown. `adt_auth_login` remains the explicit
-way to ask for a form, and it is never gated by this.
+way to ask for a form, and it is never gated by this. A signed `/auth/<token>` URL is masked in
+`content[].text`; the full address stays in the structured answer for the browser path. In an
+unattended host the URL is not a usable path: write the credential with `abap-atlas secret set`.
 
 An unattended host - a container, a CI job - has no browser, so the same entry can be written from a
 terminal. `set` reads the secret from stdin and refuses a terminal; `check` reports whether it
@@ -407,6 +409,7 @@ A grant the authorization server refused surfaces as `E_AUTH` with the endpoint'
 | `cors.allowCredentials` | `false` | Sends `Access-Control-Allow-Credentials`; refused together with `"*"` |
 | `cors.maxAgeSeconds` | `600` | `Access-Control-Max-Age` on the preflight answer |
 | `output.format` | `json` | Answer shape for every tool: `json` for the structured document, `md` for compact text. No tool accepts a `format` argument; one deployment has one shape. |
+| `output.maxBytes` | `96000` | Byte budget for one tool answer (1000-2000000). A truncated answer carries `truncated` and a `nextAction` naming the narrowing arguments. |
 
 stdio needs none of this: the operating system already decides who runs the process, and there is no
 listener. HTTP mode is for a shared instance, and a shared instance holds SAP credentials:
@@ -419,7 +422,9 @@ listener. HTTP mode is for a shared instance, and a shared instance holds SAP cr
 
 With `forwardBearer: true` the caller's token is handed to SAP, so each call runs with that user's SAP
 authorizations instead of a shared technical user. A forwarded token gets its own `Atlas`, because
-cookies, CSRF tokens and locks belong to one identity.
+cookies, CSRF tokens and locks belong to one identity. The per-token servers are cached and bounded:
+at most 16 idle ones are kept, and when a refreshed token adds an entry the oldest idle server is
+retired; a server with a request in flight is never retired.
 
 Forwarding happens only on the HTTP listener. A stdio deployment that sets the switch is not an error
 and has no effect: `adt_system_list` reports `forwardBearer: false`, `forwardBearerConfigured: true`
@@ -442,15 +447,25 @@ and a `forwardBearerNote`.
 ```
 
 `GET /health` answers `{"ok":true,...}` without authentication, so a load balancer can probe the
-listener. Every other request goes through the MCP handler.
+listener. `GET /.well-known/oauth-protected-resource` serves RFC 9728 metadata for the listener; a
+401 includes `WWW-Authenticate: Bearer realm="abap-atlas", resource_metadata="<origin>/.well-known/oauth-protected-resource"`. `apiKey` is not an OAuth flow: clients must be given the `Authorization: Bearer` / `x-api-key` header explicitly. Every other request goes through the MCP handler.
 
-`output.format` is the only place that decides the answer shape; no tool accepts a `format` argument and
-one passed by a caller is ignored. The answer is rendered into `content` and travels once: it is not
-repeated in `structuredContent` in either format.
+The server targets MCP protocol **2025-06-18** (with 2025-03-26 and 2024-11-05 fallbacks).
+Per-request `_meta`, `resultType`, `ttlMs` and `cacheScope` from later protocol revisions are not
+implemented, and the three list capabilities declare `listChanged: false`.
+
+`output.format` decides how the answer text is rendered; no tool accepts a `format` argument and one
+passed by a caller is ignored. A concise answer carries two channels: `content[].text` is a compact,
+self-contained summary, and `structuredContent` carries the full JSON document while that document
+stays within 16,000 bytes. A read tool also accepts `responseFormat: "concise" | "detailed"` (default
+`concise`); `detailed` puts the full document in `content[].text` and omits the duplicate
+`structuredContent`, as every write tool does by default. `output.maxBytes` sets the per-answer budget
+(default 96000); an answer over it is bounded and names `truncated: true` plus a `nextAction` with the
+narrowing arguments.
 
 ```jsonc
 "server": {
-  "output": { "format": "json" }
+  "output": { "format": "json", "maxBytes": 96000 }
 }
 ```
 
@@ -473,6 +488,10 @@ Two requests are refused before they reach a tool:
   `127.0.0.1` does not keep a page on `evil.example` out: the page resolves its own name to `127.0.0.1`
   and the request arrives with `Host: evil.example`. In this mode `Host` must be `localhost` or a
   loopback address, otherwise the answer is 400. An authenticated deployment is exempt.
+- **A request body larger than 16 MB.** The limit is checked from `Content-Length` before the first
+  chunk and again while reading, because a header can lie or be absent; an oversized request answers
+  413 and is never handed to the MCP handler. This happens before inbound authentication, so an
+  unauthenticated caller cannot spend the process's memory.
 
 CORS is off until an origin is named:
 

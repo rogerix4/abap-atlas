@@ -293,9 +293,9 @@
     },
 
     // The answer format of every tool call: "json" for the structured document, "md" for compact
-    // text. No tool accepts a `format` argument, so this line is the only place the shape is
-    // decided for the whole deployment. Omitted, the server answers json.
-    "output": { "format": "json" }
+    // text. `maxBytes` bounds one answer (default 96000); a bounded answer names `truncated` and a
+    // `nextAction` with the narrowing arguments. Read tools accept responseFormat concise|detailed.
+    "output": { "format": "json", "maxBytes": 96000 }
   },
 
   "cache": {

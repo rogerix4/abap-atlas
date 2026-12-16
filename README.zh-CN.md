@@ -8,7 +8,7 @@
 
 **不用 Eclipse，不做 GUI 自动化。走 ADT REST API，每次改动都回读验证。**
 
-![MCP tools](https://img.shields.io/badge/MCP_tools-69-blue?style=flat-square)
+![MCP tools](https://img.shields.io/badge/MCP_tools-94-blue?style=flat-square)
 ![ABAP](https://img.shields.io/badge/ABAP-7.50%20to%208.16-0a7aba?style=flat-square)
 ![Node](https://img.shields.io/badge/node-%3E%3D22-brightgreen?style=flat-square)
 ![License](https://img.shields.io/badge/license-source--available-orange?style=flat-square)
@@ -56,17 +56,21 @@ ADT 的状态码不是结论。四条规则贯穿每个工具。
 同一段生成块在两个仓库的 README 里各有一份，由 `abap-atlas-skill` 的 `node tools/sync-contract.mjs`
 写入，并由它的契约测试对着运行中的服务器核对（不连 SAP）。
 
+skill 侧按「薄路由 → 块地图 / 任务卡 → gotchas / 参考册」组织：块地图的卡清单由卡片 `description`
+生成；先判只读/设计与变更/交付两种模式、再判 ABAP 语言版本与 Clean Core 扩展层级；零例外规则优先交给
+MCP 入口与脚本；改 description、卡片或工具面后跑触发/行为评测与契约检查。
+
 <!-- abap-atlas:contract:begin -->
 ```mermaid
 flowchart LR
   atlas["abap-atlas<br/>MCP server<br/>tools · policy · read-back"]
-  skill["abap-atlas-skill<br/>task cards · knowledge · red lines"]
+  skill["abap-atlas-skill<br/>workflows · platform gates · evidence"]
   atlas -->|"runtime: MCP self-description<br/>tools/list · adt_help · adt_catalog_search"| skill
   skill -.->|"dev: contract test<br/>tools/check.mjs"| atlas
   atlas -.->|"release: repository_dispatch"| skill
 ```
 
-Contract: server `abap-atlas` · tool prefix `adt_` · verified with `1.0.0`, `1.0.1`
+Contract: server `abap-atlas` · tool prefix `adt_` · compatible with `>=1.0.0 <2.0.0`
 <!-- abap-atlas:contract:end -->
 
 ## 2. 快速开始
@@ -184,9 +188,10 @@ claude mcp add abap-atlas -- abap-atlas --config <absolute path>/abap-atlas.conf
 
 ## 3. 能做什么
 
-目录是 **69 个工具、206 个 action**；`tools/list` 只带 22 个核心工具，其余工具先经 `adt_help` 查参数、
-再由 `adt_invoke` 调用。带 `action` 参数的 37 个工具把同一个名词 下的多个动词收在
-一起。接受 `type` 的工具认 29 个仓库对象键（`adt_navigate action=object_types_list` 打印当前清单），
+完整目录是 **94 个工具、206 个 action**；发布的受限构建提供 **68 个工具、122 个 action**。两者的
+`tools/list` 都只带核心集（full 23 个、受限 22 个），其余工具先经 `adt_help` 查参数、再由 `adt_invoke`
+调用。完整目录里 62 个工具带 `action` 参数，把同一个名词下的多个动词收在一起；混合读写的工具把只读
+action 留在原名下，把写和删放在 `<tool>_write` / `<tool>_delete`。接受 `type` 的工具认 29 个仓库对象键（`adt_navigate action=object_types_list` 打印当前清单），
 另加 8 个 ADT 没有资源的对象键：`SHLP`、`DYNP`、`CUAD`、`SSFO`、`SSST`、`TRAN`、`ENHS`、`ENHO`。
 这些类型能被建、读、改、删到哪一步随版本不同；做不到的那一步会在发出请求之前被拒绝，而
 [RELEASE-PROFILE.md](docs/RELEASE-PROFILE.zh-CN.md) 列出的那些章节整体不受支持，按工具名和对象类型拒绝。

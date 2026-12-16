@@ -365,7 +365,8 @@ SAP 不再接受某条记录时，答案就是带 `E_AUTH` 的 `401`，并且记
 | `cors.allowedOrigins`   | `[]`         | 允许调用该端点的浏览器来源。为空表示完全不发 CORS 头 |
 | `cors.allowCredentials` | `false`      | 发送 `Access-Control-Allow-Credentials`；与 `"*"` 一起会被拒绝 |
 | `cors.maxAgeSeconds`    | `600`        | 预检答复的 `Access-Control-Max-Age` |
-| `output.format`         | `json`       | 所有工具的答复格式：`json` 为结构化文档，`md` 为紧凑文本。工具不接受 `format` 参数，一个部署只有一种形状 |
+| `output.format`         | `json`       | 所有工具的摘要格式：`json` 或 `md` 紧凑文本。工具不接受 `format` 参数，一个部署只有一种形状 |
+| `output.maxBytes`       | `96000`      | 单条工具答复的字节预算（1000-2000000）；超限时带 `truncated` 与 `nextAction` 指引缩小查询 |
 
 stdio 不需要以上任何一项：操作系统已经决定了谁在运行进程，也没有监听器供别人访问。HTTP 模式是为共享实例准备的，
 而共享实例持有 SAP 凭据，所以它需要入站检查：
@@ -378,7 +379,8 @@ stdio 不需要以上任何一项：操作系统已经决定了谁在运行进�
 
 使用 `forwardBearer: true` 时，调用者的令牌被交给 SAP，所以每次调用都以该用户的 SAP 授权运行，而不是一个共享技术用户。
 这就是“一个什么都能干的共享 agent 账号”与“每个人都只看到自己 SAP 用户能看到的东西”之间的差别。
-转发的令牌有自己的 `Atlas`，因为 cookie、CSRF 令牌和锁都属于某一个身份。
+转发的令牌有自己的 `Atlas`，因为 cookie、CSRF 令牌和锁都属于某一个身份。按令牌缓存的 native 进程是有界的：
+最多保留 16 个空闲实例，令牌刷新后新增条目时最旧的空闲实例会被退休；有请求在途的实例不会被退休。
 
 转发只在 HTTP 监听器上发生：stdio 调用的身份由操作系统在启动进程时决定，调用本身不带令牌。
 所以在 stdio 部署里设了这个开关不会报错、也不会生效，`adt_system_list` 的 `server` 段会给出
@@ -402,12 +404,16 @@ stdio 不需要以上任何一项：操作系统已经决定了谁在运行进�
 
 `GET /health` 无需认证即可回答 `{"ok":true,...}`，所以负载均衡器可以探测监听器。其他一切请求都经过 MCP 处理器。
 
-`output.format` 是决定答复形状的唯一地方。没有任何工具接受 `format` 参数：调用方传了也会被忽略，
-同一个部署的两次调用不会意外地给出两种形状。
+`output.format` 决定应答文本的呈现方式；没有任何工具接受 `format` 参数：调用方传了也会被忽略。
+concise 应答带两条通道：`content[].text` 是精简自包含摘要，`structuredContent` 是完整 JSON 文档，
+仅在序列化后不超过 16,000 字节时附带。读工具还接受 `responseFormat: "concise" | "detailed"`
+（默认 `concise`）；`detailed` 把完整文档放进 `content[].text` 并不再附带重复的 `structuredContent`，
+写工具默认即如此。`output.maxBytes` 设定单条答复预算（默认 96000），超限时带 `truncated: true`
+与指向缩小查询参数的 `nextAction`。
 
 ```jsonc
 "server": {
-  "output": { "format": "json" }
+  "output": { "format": "json", "maxBytes": 96000 }
 }
 ```
 
@@ -431,6 +437,8 @@ stdio 不需要以上任何一项：操作系统已经决定了谁在运行进�
   `127.0.0.1` 并不能把 `evil.example` 上的页面挡在外面：该页面把自己的名字解析到
   `127.0.0.1`，请求就带着 `Host: evil.example` 通过 loopback 到达。此时 `Host` 头必须写
   `localhost` 或某个 loopback 地址，否则答复是 400。已认证的部署豁免，因为它完全可以合法地位于任意主机名之后的网关后面。
+- **大于 16 MB 的请求体。** 限制先从 `Content-Length` 检查，再在读取过程中复查（头部可能不实或缺失）；
+  超限请求直接回答 413，不会交给 MCP 处理层。该检查发生在入站认证之前，所以未认证的调用方无法消耗进程内存。
 
 在点名某个来源之前，CORS 是**关闭**的，因为该端点使用 SAP 凭据作答，开放策略会让用户浏览器里的任何页面都能调用它：
 

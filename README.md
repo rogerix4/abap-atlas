@@ -8,7 +8,7 @@
 
 **No Eclipse, no GUI automation. The ADT REST API, with a read-back after every change.**
 
-![MCP tools](https://img.shields.io/badge/MCP_tools-69-blue?style=flat-square)
+![MCP tools](https://img.shields.io/badge/MCP_tools-94-blue?style=flat-square)
 ![ABAP](https://img.shields.io/badge/ABAP-7.50%20to%208.16-0a7aba?style=flat-square)
 ![Node](https://img.shields.io/badge/node-%3E%3D22-brightgreen?style=flat-square)
 ![License](https://img.shields.io/badge/license-source--available-orange?style=flat-square)
@@ -66,17 +66,23 @@ same generated block lives in both repositories; `abap-atlas-skill`'s
 `node tools/sync-contract.mjs` writes it and its contract test checks it against a running server,
 with no SAP system needed.
 
+On the skill side the package is a thin router over block maps and task cards plus a gotchas/reference
+library: card routing is generated from each card's `description`; read/design and change/deliver use
+different levels of freedom; ABAP language version and Clean Core extensibility are checked before
+code is written; zero-exception rules live at the MCP entry and in scripts. Description, card or tool
+surface changes run the trigger/behaviour evals and contract check.
+
 <!-- abap-atlas:contract:begin -->
 ```mermaid
 flowchart LR
   atlas["abap-atlas<br/>MCP server<br/>tools · policy · read-back"]
-  skill["abap-atlas-skill<br/>task cards · knowledge · red lines"]
+  skill["abap-atlas-skill<br/>workflows · platform gates · evidence"]
   atlas -->|"runtime: MCP self-description<br/>tools/list · adt_help · adt_catalog_search"| skill
   skill -.->|"dev: contract test<br/>tools/check.mjs"| atlas
   atlas -.->|"release: repository_dispatch"| skill
 ```
 
-Contract: server `abap-atlas` · tool prefix `adt_` · verified with `1.0.0`, `1.0.1`
+Contract: server `abap-atlas` · tool prefix `adt_` · compatible with `>=1.0.0 <2.0.0`
 <!-- abap-atlas:contract:end -->
 
 ## 2. Quick start
@@ -203,9 +209,12 @@ always addresses the client that was named.
 
 ## 3. What it can do
 
-The catalogue is **69 tools and 206 actions**; `tools/list` carries the 22 core tools, and every
-other tool is reached through `adt_invoke` after `adt_help tool=<name>` documents its arguments. The
-37 tools with an `action` parameter group the verbs under one noun. A tool that takes `type` accepts
+The full catalogue is **94 tools and 206 actions**; the published (restricted) build serves **68 tools
+and 122 actions**. `tools/list` carries the core set in both - 23 tools in the full build, 22 in the
+published one - and every other tool is reached through `adt_invoke` after `adt_help tool=<name>`
+documents its arguments. In the full catalogue 62 tools take an `action` parameter, which groups the
+verbs under one noun; a mixed tool keeps its read-only actions on its own name and carries writes on
+`<tool>_write` / `<tool>_delete`. A tool that takes `type` accepts
 the 29 repository object keys (`adt_navigate
 action=object_types_list` prints the current list) and 8 further keys for objects ADT publishes no
 resource for: `SHLP`, `DYNP`, `CUAD`, `SSFO`, `SSST`, `TRAN`, `ENHS`, `ENHO`. How far each of those

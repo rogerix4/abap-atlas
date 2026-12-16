@@ -7,7 +7,7 @@ transport requests or read business data, so a security report is handled at the
 
 | Version | Supported |
 | ------- | --------- |
-| `1.0.x` | yes       |
+| `1.1.x` | yes       |
 
 Only the latest release receives fixes. If you build from `main`, reproduce the issue on the latest
 release first.
@@ -91,6 +91,14 @@ to change it.
   read once more afterwards, so an accidental remnant is reported as a remnant.
 - Outbound credentials live in the encrypted local store (`adt_auth_login` / `secret set`), inbound
   `server.auth.apiKey` uses references (`env:`, `file:`); the request trace redacts them.
+- The per-system journal is an index, not a copy: source, payloads and secrets are replaced by their
+  size at every depth, including inside `spec` and arrays; trace previews, query values and failure
+  sentences apply the same masking before they are stored or answered.
+- The HTTP transport buffers at most 16 MB per request: a declared or streamed body over that is
+  answered 413 before any handler runs, so an unauthenticated caller cannot spend process memory.
+- The one-time sign-in form listens on `127.0.0.1` only, accepts requests up to 16 KB (413 beyond
+  that), compares its token without an early exit, and answers with `no-store`, `nosniff`, `DENY`
+  frame options and a `default-src 'none'` policy; the token dies with the first submission.
 
 ## 7. Hardening a deployment
 

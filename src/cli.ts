@@ -202,12 +202,25 @@ export async function run(): Promise<void> {
       : loaded.config.server.transport;
   loaded.config.server.transport = transport;
 
-  const instances: RustServer[] = [];
+  // One native server per forwarded bearer: its cookies, CSRF token and locks belong to that
+  // identity. A refreshed JWT is a new bearer, so the cache is bounded like any other - an
+  // unbounded map would keep one idle native process per token a long-running deployment ever saw.
+  const MAX_FORWARDED_SERVERS = 16;
+  const instances = new Set<RustServer>();
   const bearerCache = new Map<string, RustServer>();
+  const retire = (instance: RustServer): void => {
+    instances.delete(instance);
+    void instance.close().catch(() => undefined);
+  };
   const makeRustServer = (bearer?: string): RustServer => {
     if (bearer) {
       const existing = bearerCache.get(bearer);
-      if (existing) return existing;
+      if (existing) {
+        // Refresh recency: the map's insertion order is the LRU order.
+        bearerCache.delete(bearer);
+        bearerCache.set(bearer, existing);
+        return existing;
+      }
     }
     const instance = new RustServer({
       configPath: loaded.path,
@@ -216,15 +229,24 @@ export async function run(): Promise<void> {
       originSystems: loaded.config.originSystems,
       ...(bearer ? { forwardedBearer: bearer } : {}),
     });
-    instances.push(instance);
-    if (bearer) bearerCache.set(bearer, instance);
+    instances.add(instance);
+    if (bearer) {
+      bearerCache.set(bearer, instance);
+      // Evict idle entries over the cap; a server with a request in flight is left until it is idle.
+      for (const [token, candidate] of bearerCache) {
+        if (bearerCache.size <= MAX_FORWARDED_SERVERS) break;
+        if (token === bearer || candidate.busy()) continue;
+        bearerCache.delete(token);
+        retire(candidate);
+      }
+    }
     return instance;
   };
   const sharedRust = makeRustServer();
 
   const shutdown = async (signal: string): Promise<void> => {
     log.info("shutting down", { signal });
-    await Promise.allSettled(instances.map((instance) => instance.close()));
+    await Promise.allSettled([...instances].map((instance) => instance.close()));
     process.exit(0);
   };
   process.on("SIGINT", () => void shutdown("SIGINT"));
@@ -236,14 +258,14 @@ export async function run(): Promise<void> {
       config: loaded.config,
       ...(loaded.config.server.forwardBearer
         ? {
-            build: (bearer?: string) =>
+            build: async (bearer?: string) =>
               createServer({
                 serverName: loaded.config.server.name,
                 rust: makeRustServer(bearer),
               }),
           }
         : {
-            build: () =>
+            build: async () =>
               createServer({
                 serverName: loaded.config.server.name,
                 rust: sharedRust,
@@ -263,7 +285,7 @@ export async function run(): Promise<void> {
 
   // Verify the native binary starts and passes manifest checks before accepting stdio MCP traffic.
   await sharedRust.ensureInitialized();
-  serveStdio(() =>
+  serveStdio(async () =>
     createServer({
       serverName: loaded.config.server.name,
       rust: sharedRust,

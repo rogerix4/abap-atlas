@@ -35,7 +35,7 @@ import { log } from "../kernel/log.js";
 interface HttpServeOptions {
   config: HostConfig;
   /** Builds a server for one caller; `bearer` is the caller's token when forwarding is on. */
-  build: (bearer?: string) => McpServer;
+  build: (bearer?: string) => McpServer | Promise<McpServer>;
   /** The inbound shared secret, already resolved from its reference. */
   apiKey?: string;
 }
@@ -213,6 +213,24 @@ function securityHeaders(options: { https: boolean }): Record<string, string> {
   };
 }
 
+/** The OAuth protected-resource metadata for this listener (RFC 9728). */
+function protectedResourceMetadata(requestUrl: URL, config: HostConfig): Record<string, unknown> {
+  const origin = requestUrl.origin;
+  const auth = config.server.auth;
+  const authorizationServers =
+    auth.mode === "jwt" ? [auth.issuer ?? new URL(auth.jwksUrl).origin] : [];
+  return {
+    resource: `${origin}/mcp`,
+    bearer_methods_supported: ["header"],
+    resource_name: "abap-atlas",
+    ...(authorizationServers.length > 0 ? { authorization_servers: authorizationServers } : {}),
+    ...(auth.mode === "jwt" && auth.requiredScopes && auth.requiredScopes.length > 0
+      ? { scopes_supported: auth.requiredScopes }
+      : {}),
+    resource_documentation: "https://github.com/rogerix4/abap-atlas",
+  };
+}
+
 /** Whether the browser reached this server over TLS, directly or through a proxy. */
 function isHttps(request: IncomingMessage): boolean {
   if ((request.socket as { encrypted?: boolean }).encrypted === true) return true;
@@ -275,10 +293,40 @@ function corsHeaders(
   return headers;
 }
 
+/**
+ * The largest request body this listener buffers, in bytes.
+ *
+ * An MCP call carries source text and SQL, so 16 MB is generous for a real request while keeping a
+ * single unauthenticated caller from spending the process's memory. Checked from `Content-Length`
+ * before the first chunk and again while reading, because a header can lie or be absent.
+ */
+export const MAX_REQUEST_BYTES = 16 * 1024 * 1024;
+
+class PayloadTooLarge extends Error {
+  constructor(readonly limit: number) {
+    super(`request body exceeds ${limit} bytes`);
+    this.name = "PayloadTooLarge";
+  }
+}
+
 /** Adapts a Node request to the web `Request` the MCP handler takes. */
 async function toWebRequest(request: IncomingMessage): Promise<Request> {
+  const declared = Number(request.headers["content-length"] ?? Number.NaN);
+  if (Number.isFinite(declared) && declared > MAX_REQUEST_BYTES) {
+    request.resume();
+    throw new PayloadTooLarge(MAX_REQUEST_BYTES);
+  }
   const chunks: Buffer[] = [];
-  for await (const chunk of request) chunks.push(chunk as Buffer);
+  let total = 0;
+  for await (const chunk of request) {
+    const part = chunk as Buffer;
+    total += part.length;
+    if (total > MAX_REQUEST_BYTES) {
+      request.destroy();
+      throw new PayloadTooLarge(MAX_REQUEST_BYTES);
+    }
+    chunks.push(part);
+  }
   const url = new URL(request.url ?? "/", `http://${request.headers.host ?? "127.0.0.1"}`);
   const headers = new Headers();
   for (const [key, value] of Object.entries(request.headers)) {
@@ -359,11 +407,23 @@ export async function serveHttp(options: HttpServeOptions): Promise<HttpServerHa
           );
           return;
         }
+        const requestUrl = new URL(
+          request.url ?? "/",
+          `${isHttps(request) ? "https" : "http"}://${request.headers.host ?? "127.0.0.1"}`,
+        );
+        if (
+          request.method === "GET" &&
+          requestUrl.pathname === "/.well-known/oauth-protected-resource"
+        ) {
+          send(response, 200, JSON.stringify(protectedResourceMetadata(requestUrl, config)));
+          return;
+        }
         const webRequest = await toWebRequest(request);
         const verdict = await authorizeInbound(webRequest, config, options.apiKey);
         if (!verdict.ok) {
+          const metadata = new URL("/.well-known/oauth-protected-resource", requestUrl).toString();
           send(response, verdict.status, JSON.stringify({ error: verdict.message }), {
-            "www-authenticate": 'Bearer realm="abap-atlas"',
+            "www-authenticate": `Bearer realm="abap-atlas", resource_metadata="${metadata}"`,
           });
           log.warn("inbound request refused", { status: verdict.status, reason: verdict.message });
           return;
@@ -387,6 +447,11 @@ export async function serveHttp(options: HttpServeOptions): Promise<HttpServerHa
         response.end(body);
         log.debug("http request served", { status: answer.status, ms: Date.now() - started });
       } catch (error) {
+        if (error instanceof PayloadTooLarge) {
+          log.warn("inbound request too large", { limit: error.limit });
+          if (!response.headersSent) send(response, 413, JSON.stringify({ error: error.message }));
+          return;
+        }
         log.error("http request failed", { message: (error as Error).message });
         if (!response.headersSent)
           send(response, 500, JSON.stringify({ error: (error as Error).message }));
