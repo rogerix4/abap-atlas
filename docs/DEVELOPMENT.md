@@ -65,10 +65,12 @@ before it is committed.
 `abap-atlas-skill` consumes this server through its MCP surface only (`tools/list`, `adt_help`,
 `adt_catalog_search`). The two repositories share one contract block, generated from the skill's
 `config/mcp-contract.json` by `tools/sync-contract.mjs`; the same block lives in this repository's
-`README.md` and `README.zh-CN.md` and in the skill's `README.md`. Within a major version, tool names
-and action names are additive: a rename or a removal is a major change and is recorded in
-`CHANGELOG.md`. After a release the workflow tells the skill repository to run its contract test
-against the published tarball; a red run means the skill's references need the matching update.
+`README.md` and `README.zh-CN.md` and in the skill's `README.md`. `compatible` is a semantic-version
+range: within a major version, tool names and action names are additive; a rename or a removal is a
+major change and is recorded in `CHANGELOG.md`. After a release the workflow tells the skill repository
+to run its contract test against the published tarball; a red run means the skill's references need the
+matching update. Skill-side card routing is generated from card descriptions; its check suite also
+verifies that block-map route tables stay in sync with those descriptions.
 
 ## 3. Machine-local material
 

@@ -31,7 +31,7 @@
 | 值 | 含义 |
 | --- | --- |
 | `ADT` | 经 HTTP 调用 SAP 的 ADT REST 集合，路径与媒体类型由该系统的 discovery 文档给出 |
-| `MCP` | 本服务器自己实现的一层：工具经 `tools/list`（核心集）与 `adt_help` 暴露、由 `tools/call` 与 `adt_invoke` 执行，`content` 是答复正文：`md` 部署渲染为 markdown，`json` 部署就是那份 JSON 文档。答复只带一份，不在 `structuredContent` 里重复；另注册资源模板（discovery、对象文档、源码、大纲）与提示模板（评审、按需求实现、解释） |
+| `MCP` | 本服务器自己实现的一层：工具经 `tools/list`（核心集）与 `adt_help` 暴露、由 `tools/call` 与 `adt_invoke` 执行。concise 答复在 `content[].text` 给出自包含摘要，并在完整 JSON 文档不超过 16,000 字节时于 `structuredContent` 附上；读工具接受 `responseFormat: concise|detailed`，`detailed`（写工具的默认）把完整文档放进 `content[].text`；另注册资源模板（discovery、对象文档、源码、大纲）与提示模板（评审、按需求实现、解释） |
 | `Bridge` | 位于 `$TMP` 函数组 `ZBC_ATLAS_BRIDGE` 的 ABAP 代码，经 `/sap/bc/soap/rfc` 调用，用来做 ADT 没有提供资源的事。只有 `Bridge` 的行表示这项能力在所有版本都没有 ADT 资源（dynpro、CUA、SmartForm、事务码），版本格按此写 `ADT ➖ / Bridge ✅` |
 | `ADT+MCP` | 由两层协同完成：ADT 执行操作，服务器补充校验、投影或策略 |
 | `ADT+Bridge` | 该能力在公布了资源的版本走 ADT，在没有资源的版本走 bridge，因此一行跨两层，版本格说明当次是哪一层作答 |
@@ -136,7 +136,7 @@ action 名统一写成「实体 + 动词」，动词在最后：
 - **A2**（`adt_system_capabilities`）：`filter` 按路径子串裁剪（不区分大小写，也搜模板关系）；`withTemplates` 附带 URI 模板与参数名，模板里的 `*` 按 RFC 6570 报为 `explode`，不是必填；同一路径声明两次合并为一行，后一条的标题/分类进 `variants`；模板与关系去尾空格；默认页 100，结果缓存 10 分钟；`maxResults`/`offset` 越界或 `withTemplates` 非布尔会点名参数拒绝。
 - **A3**（`adt_system_info`, `adt_session_reset`）：`adt_system_info` 不连系统，报 `opened`、`cookies`（仅名称）、`csrf`、`csrfSource`、`blocked`、`cooldownMs`、`reachable`（上一次交换是否到达系统）与 `lastFailure`；`locks` 为 `[]`，因为每次写入都在同一次调用内加锁并解锁；未打开的系统只答 `opened:false`、`reachable:null`、`locks:[]` 加一句说明。`adt_session_reset` 丢弃 Cookie 与令牌缓存并回显 `dropped`，再取新令牌；这次取令牌也会出现在 `adt_http_log` 里。
 - **A4**（`adt_call`）：按 `path` 与 `query` 调已公布的集合，`accept`、`maxBytes`、`raw` 控制解析；未公布的路径在发出前以 `E_NOT_ADVERTISED` 拒绝，答本系统 ABAP 版本与同类已公布路径；正文按媒体类型给 JSON、树或片段。
-- **A5**（`adt_http_log`）：最近 5000 条交换，每条给 `seq`、方法、路径与查询、状态、耗时、字节数；`maxResults` 与 `offset` 分页，正文只留前 2 KB，解析不了的给文本片段。
+- **A5**（`adt_http_log`）：最近 5000 条交换，每条给 `seq`、方法、路径与查询、状态、耗时、字节数；`maxResults` 与 `offset` 分页，正文只留前 512 个字符，解析不了的给文本片段。
 - **A6**（`adt_catalog_search`）：按 `query`、`group`、`kind` 过滤，按词而非子串匹配（`atc` 命中 `adt_atc` 及其 action），`offset` 与 `maxResults` 分页，每条给 `support` 状态。折叠工具的行走 `callWith: "adt_invoke"`；已列出的工具不带这一项，因为它的名字调用者本来就有。
 - **A7**（`adt_manage` `action=object_types_list`, `action=discovery_raw_get`, `action=cache_clear`, `action=feature_probe`）：`object_types_list` 给本服务器注册表（与系统版本无关，无源码的类型答 `source: null`）、`discovery_raw_get`（必输 `maxBytes`，`offset` 读中段）、`cache_clear`、`feature_probe`（必输 `maxResults`，过滤器不区分大小写）。
 - **A8**（`adt_system_facts` `action=information_get`, `action=components_list`, `action=clients_list`, `action=users_list`, `action=servers_list`）：`information_get`、`components_list`、`clients_list`、`users_list`、`servers_list` 五个动作；`filter` 过滤，`offset` 与 `maxResults` 分页，`total` 给总数。
@@ -159,7 +159,7 @@ action 名统一写成「实体 + 动词」，动词在最后：
 - **A12**：默认关闭。启用需要四项：`server.forwardBearer=true`、HTTP 传输、一个入站 JWT 签发方（`server.auth.mode=jwt` 与 `jwksUrl`，可选 `issuer`、`audience`、`requiredScopes`），以及一个用于兑换令牌的 SAP OAuth 客户端。开启后每个调用方拿到自己的 `Atlas`，Cookie、CSRF 与锁互不共用。
 - **A13**：会话按系统维护：Cookie 与 CSRF 令牌在调用之间保留，两种会话类型各持一枚令牌。`adt_session_reset` 先拍快照再重置，回显 `dropped` 中被丢弃的 Cookie 名与令牌缓存，随后立即重新取令牌；尚未建立会话时 `dropped` 为空。令牌被拒时先刷新一次再重试。
 - **A14**：每个系统一个令牌桶（`http.rateLimit` 或该系统自己的 `limits`），超过并发上限时其余请求排队；传输失败按 `http.retries` 重试，`429` 按其 `Retry-After`（秒数与 HTTP 日期两种写法）暂停令牌桶再放行。**传输请求号在这里统一兜底，对所有模块生效**：`corrNr` 去空白、转大写、按 `TRKORR` 截 20 位；组织器答为**任务**的号，上线前换成它的父请求号（带着任务号保存会被拒 `CTS_WBO_API 020`）；保存或删除被拒且答复点名“已记在请求 R”时，用 `R` 重发一次，那是唯一能承载这个对象的号。`POST` 永不重发：被拒的创建还没有东西可记，重发会建出第二个对象。能不能写进**别人的**请求是人来定的：对象类工具在拿到 `confirmForeignRequest: true` 之前以 `E_TRANSPORT_CONSENT` 拒（点名属主与两条出路）。
-- **A15**：`auth.mode` 为 `apiKey`/`jwt` 时校验入站凭据（缺失 401、不符 403），`cors.allowedOrigins` 校验 `Origin`（不符 403）；答复带 `nosniff`、`X-Frame-Options: DENY` 与 CSP；`auth.mode=none` 时另查 `Host`（仅 loopback）。
+- **A15**：`auth.mode` 为 `apiKey`/`jwt` 时校验入站凭据（缺失 401、不符 403），`cors.allowedOrigins` 校验 `Origin`（不符 403）；401 带 `WWW-Authenticate: Bearer realm="abap-atlas", resource_metadata="<origin>/.well-known/oauth-protected-resource"`，该地址返回 RFC 9728 元数据（resource 为 `${origin}/mcp`、Bearer header、配置 jwt 时带 authorization_servers/scopes；`apiKey` 是非标准方案，客户端需知请求头名）。答复带 `nosniff`、`X-Frame-Options: DENY` 与 CSP；`auth.mode=none` 时另查 `Host`（仅 loopback）。
 - **A16**：stdio 承载工具调用；`--http` 时 `/health` 供探活，`/mcp` 可完成 initialize（SSE）。`transport=http` 且 `auth.mode=none` 时只允许绑定 loopback，其它 `server.host` 在加载配置时即被拒绝。
 
 ### 1.3 策略与治理
@@ -175,6 +175,8 @@ action 名统一写成「实体 + 动词」，动词在最后：
 | A23 | `core/workspace` | 源码基线 | MCP | 创建 ADT ✅<br>读取 ADT ✅<br>删除 ADT ✅ | 创建 ADT ✅<br>读取 ADT ✅<br>删除 ADT ✅ |
 | A24 | `domain/journal` | 本地审计台账与备份 | MCP | 修改 ADT ✅<br>删除 ADT ✅ | 修改 ADT ✅<br>删除 ADT ✅ |
 | A25 | `mcp/shared` | 应答格式与日志 | MCP | 读取 ADT ✅ | 读取 ADT ✅ |
+| A33 | `mcp/surface` | 读写拆分工具 | MCP | 读取 ADT ✅ | 读取 ADT ✅ |
+| A34 | `mcp/protocol` | 协议版本与脱敏预览 | MCP | 读取 ADT ✅ | 读取 ADT ✅ |
 
 - **A17**：五个开关决定这台服务器能做什么：`read`（读对象与源码）、`write`（含传输与 ATC 修复）、`activate`（可以只激活不写）、`data_preview`（看业务数据）、`sql`（自由式 SQL；能写什么由 `sqlKeywords` 决定）。没配 `policy` 的系统默认：读与 SQL 开，写、激活、数据预览关。缺哪个开关就报哪个，拒绝发生在连上 SAP 之前。
 - **A18**：在能力开关之上再按系统模式限一层：`dev` 读、写、激活、数据预览与 SQL 全开；`qas` 放开读、数据预览、激活与 SQL，写始终关闭；`prd` 只允许读与数据预览。开关先于模式判定：`adt_system_list` 回显配置里的开关，模式限制在调用时生效。
@@ -184,7 +186,9 @@ action 名统一写成「实体 + 动词」，动词在最后：
 - **A22**（`adt_edit_review` `action=list`, `action=keep`, `action=undo`, `action=diff_get`）：每次经 `adt_object_write` 的写入先记下被替换掉的源码，记录按系统存放，`id` 带系统、类型、名字与时间戳。`list` 列出记录与处理状态；`diff_get` 把记录里的旧源码与对象当前工作区逐行比对；`undo` 写回旧源码并默认 `activate: true`，`activate: false` 只写草稿；`keep` 只标记、不改对象。
 - **A23**（`adt_workspace` `action=pin`, `action=status_get`, `action=diff_get`, `action=list`, `action=drop`）：`pin` 存活动源码快照，`status_get` 比当前工作区给 `changed`，`diff_get` 给逐行片段，`list`/`drop` 管本地快照；只差空行或排版时 `changed: false`。
 - **A24**（`adt_object_delete` 写备份；每个会改动的工具都追加一条记录）：每个改动类调用向本地 JSONL 台账追加一条（会话、系统、操作者、工具、结果、对象、脱敏参数），源码不入账只记 `{omitted, bytes}`；删除前另存 AFF 备份。备份是扁平的；旧的备份树迁移一次，文件移入扁平仓库，空掉的旧树删除。`backup.status` 说明副本里有什么：`complete`（对象文档与其源码分段）、`dictionary`（该版本对这种类型不提供文档，例如 7.50 的域；副本是字典路由删除时用的 `DICTIONARY.READ` 定义）、`absent`（两处都没答出定义，没有可拷的内容）、`skipped` 或 `error`。
-- **A25**：`server.output.format` 只决定每个工具答复的**呈现方式**：`md` 渲染为 markdown，`json` 就是那份 pretty JSON。答复只在 `content` 里带一份，不在 `structuredContent` 重复；工具不接受 `format`；`server.logLevel` 决定日志行。
+- **A25**：`server.output.format` 决定应答文本的呈现方式：`md` 渲染为 markdown，`json` 就是 pretty JSON；concise 应答在 `content[].text` 给精简自包含摘要，并在完整 JSON 文档不超过 16,000 字节时于 `structuredContent` 附带；读工具接受 `responseFormat: concise|detailed`（默认 concise），`detailed`（写工具的默认）把完整文档放进 `content[].text` 且不再附带 `structuredContent`；`server.output.maxBytes`（默认 96000）限制单条答复并带 `truncated` 与 `nextAction`；工具不接受 `format`；`server.logLevel` 决定日志行。
+- **A33**（读写拆分）：混合读写的工具把只读 action 留在原名下，写/删 action 放进 `<tool>_write` / `<tool>_delete` 拆分工具（例如 `adt_package` 读 + `adt_package_write` 建 + `adt_package_delete` 删；DDIC/CDS/增强同理）。拆分 schema 收窄 `action.enum` 并继承按这些 action 过滤后的基工具 `actionArguments`，读工具 schema 不声明写参数；向基工具发送写 action 会以 `E_ARGUMENTS` 拒绝并列出只读 action，该 action 自己的目录行在拆分工具下。基工具 handler 内部仍接受完整 action 集以保持兼容。
+- **A34**（协议与可观测性）：服务器目标为 MCP **2025-06-18**（回退 2025-03-26/2024-11-05），不声明后续版本的每请求 `_meta`、`resultType`、`ttlMs`、`cacheScope`；无列表通知，故三个 `listChanged` 均为 false。`adt_http_log` 的 body 预览在裁剪前按 key/pattern 脱敏（password/secret/token/CSRF/authorization/client secret/bearer 值与 loopback `/auth/` 签名 token）。`content[].text` 不暴露明文登录 token，完整 URL 只留在受控结构化字段，供浏览器路径使用；无法开浏览器时自动化必须使用 `abap-atlas secret set`（风险与限制已记录）。
 
 ### 1.4 没有删除服务时的删除
 

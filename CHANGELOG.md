@@ -4,6 +4,81 @@ Notable changes to this package, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version numbers follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-17
+
+### Added
+
+- Two-channel tool answers: a concise answer puts a self-contained summary in `content[].text` and
+  the full JSON document in `structuredContent` while that document stays within 16,000 bytes. Read
+  tools accept `responseFormat: "concise" | "detailed"` (default `concise`); `detailed`, and every
+  write tool by default, puts the full document in `content[].text` and omits the duplicate
+  `structuredContent`. `server.output.maxBytes` (default 96000) bounds one answer, and a bounded
+  answer reports `truncated` plus a `nextAction` naming the narrowing arguments.
+- A typed error envelope: an `isError` answer carries `{ ok: false, code, message, nextAction,
+  details? }`, where `code` is one of the server's families (`E_ARGUMENTS`, `E_AUTH_REJECTED`,
+  `E_POLICY`, and so on), `nextAction` is the producer's own remedy when it has one, and
+  `details.expected` names the argument, its type, the action's required keys or the keys the tool
+  takes.
+- Read/write split tools: mixed tools keep their read-only actions on the base name and expose write
+  and delete actions on `<tool>_write` / `<tool>_delete` (for example `adt_package`,
+  `adt_package_write` and `adt_package_delete`; DDIC, CDS, enhancement, UI, logpoint and workspace
+  tools likewise). A read tool's schema no longer declares write-only arguments.
+- `adt_catalog_search` rows carry `arguments`, `required` and `rule`, so a first call can be exact
+  before the tool is inspected; `adt_help tool=<name> action=<name>` narrows the schema to that one
+  action and its own required keys.
+- The Streamable HTTP listener answers `GET /.well-known/oauth-protected-resource` with RFC 9728
+  metadata, and a 401 carries `resource_metadata` in `WWW-Authenticate`.
+- The native server handles requests concurrently: one worker per request, at most 32 in flight,
+  answers correlated by `id` and allowed to arrive out of order. Calls that touch no system and
+  calls to different systems run side by side; calls to one system take turns on that system's
+  session.
+
+### Changed
+
+- `tools/list` carries 23 visible tools (the `CORE` set plus `adt_invoke`); every other tool is
+  reached through `adt_invoke` and its catalogue row names `callWith: "adt_invoke"`. A direct call
+  of a folded tool is refused, naming the wrapper and the discovery calls instead.
+- Write and delete actions of a mixed tool have moved from the base tool to `<tool>_write` /
+  `<tool>_delete`: a call that sends a write action to the base tool now answers `E_ARGUMENTS`
+  listing the read-only actions, and the action's catalogue row names the split tool.
+- Tool descriptions are shorter and shared argument descriptions have one source; `tools/list` stays
+  within 35 KB, the `adt_help` index within 12 KB and the default `adt_catalog_search` page within
+  30 KB. Tool schemas no longer carry a redundant `additionalProperties: true`.
+- `adt_http_log` keeps 512 characters of a body (was 2 KB) and its default `maxResults` is 20, the
+  value its schema states (was 5). Previews, journal records and failure sentences mask credentials,
+  tokens and signed `/auth/` URLs; a signed sign-in URL is masked in `content[].text`.
+- The host forwards every typed content block the native server returns (text, image, audio,
+  resource link, resource) and any JSON `structuredContent`, and forwards the native `instructions`
+  in the MCP handshake. The three list capabilities declare `listChanged: false`, because this
+  process emits no list notification.
+- The native server targets MCP protocol 2025-06-18 with 2025-03-26 and 2024-11-05 fallbacks; later
+  per-request `_meta`, `resultType`, `ttlMs` and `cacheScope` features are not claimed.
+
+### Fixed
+
+- An HTTP request body over 16 MB is answered 413 before any handler or authentication runs, whether
+  the size comes from `Content-Length` or from the stream.
+- A `forwardBearer` deployment no longer keeps one idle native process per token: at most 16 idle
+  per-token servers are cached, the oldest idle one is retired, and a server with a request in
+  flight is never retired.
+- A call whose argument is missing, of the wrong type or moved to a split tool names what the call
+  should have carried instead of answering a policy refusal.
+- A handler that re-enters the same system's session from the same thread is refused with
+  `E_SESSION_BUSY` rather than waiting on a lock it already holds.
+- The one-time sign-in form accepts up to 16 KB and answers 413 beyond it, masks its token in the
+  answer text and compares the token without an early exit.
+- The restricted (`single`) profile omits the names of full-only capabilities from its descriptions
+  as well as from its tool table, and its catalogue is verified against the packaged binary.
+
+### Security
+
+- An unauthenticated caller cannot spend process memory through the HTTP transport: the 16 MB body
+  cap is enforced before authentication, and the sign-in form is capped at 16 KB and answers with
+  `no-store`, `nosniff`, `X-Frame-Options: DENY` and `default-src 'none'`.
+- Per-system journals are an index, not a copy: source, payloads and secrets are replaced at every
+  depth, and trace previews, query values and failure sentences apply the same masking before they
+  are stored or answered.
+
 ## [1.0.1] - 2026-12-15
 
 ### Added

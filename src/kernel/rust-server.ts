@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 
 import { AtlasError } from "./errors.js";
 import { HostHttpError, sendHostHttp } from "./host-http.js";
+import { log } from "./log.js";
 import { serverVersion } from "./version.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -24,8 +25,8 @@ const NAMES = [`atlas-server.full${SUFFIX}`, `atlas-server.single${SUFFIX}`];
 
 /** One tool answer in the shape the MCP layer takes. */
 interface ToolAnswer {
-  content: Array<{ type: "text"; text: string }>;
-  structuredContent?: Record<string, unknown>;
+  content: Array<Record<string, unknown>>;
+  structuredContent?: unknown;
   isError?: boolean;
 }
 
@@ -444,23 +445,36 @@ export class RustServer {
       name,
       arguments: argumentsValue ?? {},
     })) as { content?: unknown; structuredContent?: unknown; isError?: unknown } | undefined;
-    const content: Array<{ type: "text"; text: string }> = [];
+    // The Rust boundary owns the content blocks. Keep every typed block (text, image, audio,
+    // resource_link, resource) and ignore only an item that is not a block at all; dropping a block
+    // the model needs would turn a real answer into an empty one.
+    const content: Array<Record<string, unknown>> = [];
+    let dropped = 0;
     if (Array.isArray(result?.content)) {
-      for (const item of result.content as Array<{ type?: unknown; text?: unknown }>) {
-        if (item?.type === "text" && typeof item.text === "string") {
-          content.push({ type: "text", text: item.text });
+      for (const item of result.content as unknown[]) {
+        if (
+          item !== null &&
+          typeof item === "object" &&
+          typeof (item as Record<string, unknown>)["type"] === "string"
+        ) {
+          content.push(item as Record<string, unknown>);
+        } else {
+          dropped += 1;
         }
       }
     }
-    const structured =
-      result?.structuredContent !== null &&
-      typeof result?.structuredContent === "object" &&
-      !Array.isArray(result?.structuredContent)
-        ? (result.structuredContent as Record<string, unknown>)
-        : undefined;
+    if (dropped > 0)
+      log.warn("dropped malformed content item(s) from Rust tool result", { dropped });
+    // `structuredContent` is any JSON value: an object, an array or a scalar is passed through as it
+    // arrived, so the host can decide how to render it.
+    const hasStructured =
+      result !== undefined &&
+      result !== null &&
+      Object.prototype.hasOwnProperty.call(result, "structuredContent") &&
+      result.structuredContent !== undefined;
     return {
       content,
-      ...(structured ? { structuredContent: structured } : {}),
+      ...(hasStructured ? { structuredContent: result.structuredContent } : {}),
       ...(result?.isError === true ? { isError: true } : {}),
     };
   }
@@ -528,6 +542,11 @@ export class RustServer {
       args,
       ...(secretInput === undefined ? {} : { secret: secretInput }),
     })) as { exitCode: number; output: string };
+  }
+
+  /** Whether a request is waiting for an answer; only an idle instance is safe to evict. */
+  busy(): boolean {
+    return this.waiters.size > 0 || this.activeCallbacks > 0;
   }
 
   async close(): Promise<void> {
