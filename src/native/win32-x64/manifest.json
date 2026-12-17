@@ -2,14 +2,14 @@
   "schema": 1,
   "platform": "win32-x64",
   "version": "1.0.0",
-  "builtAt": "2026-12-16T16:01:16.970+00:00",
+  "builtAt": "2026-12-17T05:45:20.958+00:00",
   "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
   "target": "x86_64-pc-windows-msvc",
   "files": [
     {
       "name": "atlas-server.single.exe",
-      "bytes": 7137280,
-      "sha256": "9e144108d0572b03653878b209fb876107e1943ccdc830bdf0e5a55cb1d86652"
+      "bytes": 7179776,
+      "sha256": "efd8328dce2c5efc1e56bea6a0ca3c59a4a7849d4337e21163712d41c97a3d10"
     }
   ]
 }

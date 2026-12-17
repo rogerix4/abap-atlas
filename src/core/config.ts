@@ -129,7 +129,8 @@ const CONFIG_CANDIDATES = ["abap-atlas.config.jsonc", "abap-atlas.config.json"];
 
 export function findConfigPath(explicit?: string): string {
   if (explicit) {
-    return isAbsolute(explicit) ? explicit : resolve(process.cwd(), explicit);
+    const expanded = expandHome(explicit);
+    return isAbsolute(expanded) ? expanded : resolve(process.cwd(), expanded);
   }
   if (process.env["ABAP_ATLAS_CONFIG"]) return expandHome(process.env["ABAP_ATLAS_CONFIG"]);
 

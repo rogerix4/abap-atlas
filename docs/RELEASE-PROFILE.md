@@ -42,12 +42,13 @@ changed, or the work is not something a trial build should start. The chapter nu
 | GUI statuses and titles | 12.2 | read, write, copy or delete a GUI status or title (`CUAD`) |
 | SmartForms and Smart Styles | 12.3 | read, write, activate or delete a SmartForm (`SSFO`) or a Smart Style (`SSST`) |
 | Transaction codes | 12.4 | read, create, update or delete a transaction code (`TRAN`) |
+| SMW0 MIME objects | 12.5 | read, upload or delete an SMW0 MIME object (`W3MI`) |
 
 Everything else is available, the whole DDIC chapter included. A write still takes an explicit
 `corrNr`, and the server still reads the request to check its owner; what is closed is the request
 *entry point*, not the ability to write into a transportable package. Transport work stays in
 SE09/SE10, packages in SE21/SE80, enhancements in SE18/SE19/SE24, GUI statuses in SE41, SmartForms in
-SMARTFORMS and transaction codes in SE93.
+SMARTFORMS, transaction codes in SE93 and SMW0 MIME objects in SMW0.
 
 The closed chapters are absent from the catalogue, so they never appear in `tools/list` and
 `adt_help` does not answer them; a call that names one is refused before anything is sent - by tool

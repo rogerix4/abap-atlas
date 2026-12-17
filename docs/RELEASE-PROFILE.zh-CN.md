@@ -34,10 +34,11 @@ QAS 与 PRD 客户端不在这个发布的范围内：受限版本按设计不�
 | GUI 状态与标题 | 12.2 | 读、写、复制、删除 GUI 状态或标题（`CUAD`） |
 | SmartForm 与 Smart Style | 12.3 | 读、写、激活、删除 SmartForm（`SSFO`）或 Smart Style（`SSST`） |
 | 事务码 | 12.4 | 读、建、改、删事务码（`TRAN`） |
+| SMW0 MIME 对象 | 12.5 | 读、上传、删除 SMW0 MIME 对象（`W3MI`） |
 
 其余能力都可用，DDIC 整章都在。写入仍须显式 `corrNr`，server 仍会读请求以校验归属；关闭的是请求的**入口**，
 不是往可传输包里写入的能力。传输工作在 SE09/SE10 做，包在 SE21/SE80，增强在 SE18/SE19/SE24，GUI 状态在
-SE41，SmartForm 在 SMARTFORMS，事务码在 SE93。
+SE41，SmartForm 在 SMARTFORMS，事务码在 SE93，SMW0 MIME 对象在 SMW0。
 
 这些章节不在目录里，因此既不出现在 `tools/list`，`adt_help` 也不会作答；点名调用时在请求发出之前就被拒绝：
 按工具名、按对象类型（`DDLS`、`DCLS`、`DEVC`、`CUAD`、`SSFO`、`SSST`、`TRAN`、`DDLX`、`SRVD`、`BDEF`、`DDLA`、

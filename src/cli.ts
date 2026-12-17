@@ -23,6 +23,24 @@ import { RustServer, rustServerProfile } from "./kernel/rust-server.js";
 import { createServer } from "./mcp/server.js";
 
 /**
+ * Starts the server or one of its internal maintenance commands. Unknown commands are refused
+ * instead of falling through to serve: this binary ships without a public usage command.
+ */
+function unsupportedCommand(value: string): never {
+  process.stderr.write(`abap-atlas: unsupported command: ${value}\n`);
+  process.exit(1);
+}
+
+const SERVE_FLAGS = ["--config", "--system", "--stdio", "--http"];
+
+function isServeInvocation(argv: string[]): boolean {
+  if (argv.length === 0) return true;
+  const first = argv[0]!;
+  if (first === "serve") return true;
+  return SERVE_FLAGS.some((flag) => first === flag || first.startsWith(`${flag}=`));
+}
+
+/**
  * What the running server serves, as opposed to what the configuration file lists.
  *
  * A working copy keeps every entry it declares; a published build starts the development entries the
@@ -146,8 +164,23 @@ async function secretCommand(args: string[], configPath: string | undefined): Pr
 
 export async function run(): Promise<void> {
   const argv = process.argv.slice(2);
+  if (argv[0] === "--help" || argv[0] === "-h" || argv[0] === "help") {
+    unsupportedCommand(argv[0]);
+  }
+  if (argv.includes("--help") || argv.includes("-h")) {
+    unsupportedCommand("--help");
+  }
+  if (argv[0] === "--version" || argv[0] === "-V") {
+    unsupportedCommand(argv[0]);
+  }
+  const first = argv[0];
+  const known =
+    first === undefined || first === "serve" || first === "doctor" || first === "secret";
+  if (!known && !isServeInvocation(argv)) {
+    unsupportedCommand(first);
+  }
   const command: "doctor" | "serve" | "secret" =
-    argv[0] === "doctor" || argv[0] === "secret" ? argv[0] : "serve";
+    first === "doctor" || first === "secret" ? first : "serve";
   const configIndex = argv.indexOf("--config");
   const configPath = configIndex >= 0 ? argv[configIndex + 1] : undefined;
   const systemIndex = argv.indexOf("--system");
