@@ -9,7 +9,7 @@
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -72,6 +72,18 @@ export function rustServerPath(): string | undefined {
   const directory = join(HERE, "..", "native", PLATFORM);
   for (const name of NAMES) {
     const candidate = join(directory, name);
+    const pending = `${candidate}.pending`;
+    // A build that ran while the previous server still held the image leaves the new binary beside
+    // the locked one. Swap it in when the old process is gone; when it is not, launch the pending
+    // copy directly, so one restart is enough instead of a rebuild after the process exits.
+    if (existsSync(pending)) {
+      try {
+        renameSync(pending, candidate);
+        return candidate;
+      } catch {
+        return pending;
+      }
+    }
     if (existsSync(candidate)) return candidate;
   }
   return undefined;
@@ -93,7 +105,9 @@ export function rustServerProfile(): "single" | "full" | undefined {
 
 /** Verifies `atlas-server.single[.exe]` against `manifest.json` when present beside the binary. */
 export function verifyBinaryManifest(binaryFile: string): void {
-  const name = basename(binaryFile);
+  // A pending copy carries the same manifest entry as the file it replaces: the suffix is a build
+  // detail, not a second binary.
+  const name = basename(binaryFile).replace(/\.pending$/, "");
   if (!name.includes(".single")) return;
   const manifestPath = join(dirname(binaryFile), "manifest.json");
   if (!existsSync(manifestPath)) return;

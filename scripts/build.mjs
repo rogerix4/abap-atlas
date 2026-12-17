@@ -104,12 +104,26 @@ const copyTree = (src, dest) => {
     }
     try {
       cpSync(from, to, { force: true });
+      // A pending copy left by an earlier locked build is stale now that the target was written.
+      rmSync(`${to}.pending`, { force: true });
     } catch (error) {
       const code = error && typeof error === "object" ? error.code : undefined;
       if (code !== "EPERM" && code !== "EBUSY" && code !== "EPIPE" && code !== "EIO") throw error;
-      console.warn(
-        `warning: could not overwrite locked asset ${to} (${code}); restart running process to update binary`,
-      );
+      // The target is being executed by a process the caller owns. Keep the new binary beside it so
+      // the next launch picks it up: the host swaps `<name>.pending` in, or runs it directly when
+      // the outgoing process still holds the image. Without this a rebuild would be needed after
+      // every restart, because the locked copy would simply stay in place.
+      const pending = `${to}.pending`;
+      try {
+        cpSync(from, pending, { force: true });
+        console.warn(
+          `warning: could not overwrite locked asset ${to} (${code}); wrote ${pending} - it is used on the next launch`,
+        );
+      } catch (pendingError) {
+        console.warn(
+          `warning: could not overwrite locked asset ${to} (${code}) nor write ${pending}: ${pendingError && typeof pendingError === "object" ? pendingError.message : pendingError}`,
+        );
+      }
     }
   }
 };

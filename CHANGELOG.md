@@ -4,6 +4,36 @@ Notable changes to this package, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version numbers follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.3] - 2026-12-17
+
+### Changed
+
+- DDIC name self-healing now completes inside the same tool call: `adt_object_read`,
+  `adt_object_meta`, `adt_object_bundle`, `adt_outline` and `adt_versions` consult the repository
+  quick search when a release serves a DDIC type through an alternative collection (7.50 serves
+  tables under `/ddic/structures`), retry with the accurate type and name, and report
+  `requestedType`, `resolvedType`, `resolvedTypeLabel` and a `typeNote`. When no candidate works,
+  the answer is the requested type's own `E_NOT_FOUND`, not a sentence about a type the caller did
+  not ask for.
+- DDIC views (`VIEW/DV`) are read through the generic workbench properties document instead of
+  `/sap/bc/adt/ddic/views/{name}`, which answers a 500 HTML page for a view and dumped the request
+  path. An ordinary view is returned as its properties document with a note that ADT serves no DDL
+  source for it and where its rows and fields can be read.
+- CDS SQL-view-name mapping now works on both 8.16 (`CDSVIEWS`) and 7.50
+  (`RSODPABAPCDSVIEW`), read through the DDIC preview route with a full SELECT in the body. A name
+  such as `DEMO_CDS_PRJCTN2` resolves to its CDS view `DEMO_CDS_SPFLI_CLIENT_2` (`DDLS`), and
+  `ITRBUSTRSTATUSTX` to `I_TREASURYBUSTRANSSTATUSTEXT`, in one call.
+- Filtered previews on 7.50 fall back from the freestyle route (which refuses non-aggregating
+  statements there) to the DDIC statement route with the same read-only SELECT, so
+  `adt_data_preview` with `filter` and `adt_data_sql` with `WHERE` return rows instead of
+  `E_SQL_REFUSED`.
+- Native binaries were rebuilt from the updated core for `win32-x64`, `darwin-arm64`, `darwin-x64`
+  and `linux-x64`.
+- A build that cannot overwrite a running `atlas-server.full` binary now writes the new copy
+  beside it as `<name>.pending`; the host swaps that copy in on the next start, or launches it
+  directly while the outgoing process still holds the image, so refreshing `dist` no longer needs
+  the MCP server stopped.
+
 ## [1.1.2] - 2026-12-17
 
 ### Changed
