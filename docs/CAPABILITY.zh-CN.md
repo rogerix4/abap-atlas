@@ -186,7 +186,7 @@ action 名统一写成「实体 + 动词」，动词在最后：
 - **A22**（`adt_edit_review` `action=list`, `action=keep`, `action=undo`, `action=diff_get`）：每次经 `adt_object_write` 的写入先记下被替换掉的源码，记录按系统存放，`id` 带系统、类型、名字与时间戳。`list` 列出记录与处理状态；`diff_get` 把记录里的旧源码与对象当前工作区逐行比对；`undo` 写回旧源码并默认 `activate: true`，`activate: false` 只写草稿；`keep` 只标记、不改对象。
 - **A23**（`adt_workspace` `action=pin`, `action=status_get`, `action=diff_get`, `action=list`, `action=drop`）：`pin` 存活动源码快照，`status_get` 比当前工作区给 `changed`，`diff_get` 给逐行片段，`list`/`drop` 管本地快照；只差空行或排版时 `changed: false`。
 - **A24**（`adt_object_delete` 写备份；每个会改动的工具都追加一条记录）：每个改动类调用向本地 JSONL 台账追加一条（会话、系统、操作者、工具、结果、对象、脱敏参数），源码不入账只记 `{omitted, bytes}`；删除前另存 AFF 备份。备份是扁平的；旧的备份树迁移一次，文件移入扁平仓库，空掉的旧树删除。`backup.status` 说明副本里有什么：`complete`（对象文档与其源码分段）、`dictionary`（该版本对这种类型不提供文档，例如 7.50 的域；副本是字典路由删除时用的 `DICTIONARY.READ` 定义）、`absent`（两处都没答出定义，没有可拷的内容）、`skipped` 或 `error`。
-- **A25**：`server.output.format` 决定应答文本的呈现方式：`md` 渲染为 markdown，`json` 就是 pretty JSON；concise 应答在 `content[].text` 给精简自包含摘要，并在完整 JSON 文档不超过 16,000 字节时于 `structuredContent` 附带；读工具接受 `responseFormat: concise|detailed`（默认 concise），`detailed`（写工具的默认）把完整文档放进 `content[].text` 且不再附带 `structuredContent`；`server.output.maxBytes`（默认 96000）限制单条答复并带 `truncated` 与 `nextAction`；工具不接受 `format`；`server.logLevel` 决定日志行。
+- **A25**：`server.output.format` 决定应答文本的呈现方式：`md` 渲染为 markdown，`json` 就是 pretty JSON；concise 应答在 `content[].text` 给精简自包含摘要，并在完整 JSON 文档不超过 16,000 字节时于 `structuredContent` 附带；读工具接受 `responseFormat: concise|detailed`（默认 concise），`detailed`（写工具的默认）把完整文档放进 `content[].text` 且不再附带 `structuredContent`；`server.output.maxBytes`（默认 96000）限制单条答复并带 `truncated` 与 `nextAction`；工具不接受 `format`；`server.logLevel` 决定日志行。拒绝时若答复带结构化明细（错误信封的 `details`），同一信封也会放进 `structuredContent`，因此点名缺失列、可用列或实体自身列的报错无需解析文本即可机读。
 - **A33**（读写拆分）：混合读写的工具把只读 action 留在原名下，写/删 action 放进 `<tool>_write` / `<tool>_delete` 拆分工具（例如 `adt_package` 读 + `adt_package_write` 建 + `adt_package_delete` 删；DDIC/CDS/增强同理）。拆分 schema 收窄 `action.enum` 并继承按这些 action 过滤后的基工具 `actionArguments`，读工具 schema 不声明写参数；向基工具发送写 action 会以 `E_ARGUMENTS` 拒绝并列出只读 action，该 action 自己的目录行在拆分工具下。基工具 handler 内部仍接受完整 action 集以保持兼容。
 - **A34**（协议与可观测性）：服务器目标为 MCP **2025-06-18**（回退 2025-03-26/2024-11-05），不声明后续版本的每请求 `_meta`、`resultType`、`ttlMs`、`cacheScope`；无列表通知，故三个 `listChanged` 均为 false。`adt_http_log` 的 body 预览在裁剪前按 key/pattern 脱敏（password/secret/token/CSRF/authorization/client secret/bearer 值与 loopback `/auth/` 签名 token）。`content[].text` 不暴露明文登录 token，完整 URL 只留在受控结构化字段，供浏览器路径使用；无法开浏览器时自动化必须使用 `abap-atlas secret set`（风险与限制已记录）。
 
@@ -343,7 +343,7 @@ action 名统一写成「实体 + 动词」，动词在最后：
 
 - **D1**（`adt_object_meta`）：给名称、类型键、描述、语言、负责人、包、创建与修改的时间与人、版本状态与 relation 链接；对象不存在答 `E_NOT_FOUND` 并给出拼接的 URI。
 - **D2**（`adt_object_bundle`）：一次取回元数据、源码与大纲，另带 `lineCount`、`sha256` 与 `inactive`；`includeSource`、`includeOutline` 控制后两份是否读取。`inactive` 按名字**加类型**归属判定（同名不同类型不算），未激活清单读不到时为 `null` 并在答复里说明，不按“已激活”作答。`FUGR/I` 与 `FUGR/FF` 要在 `name` 旁加 `group`。
-- **D3**（`adt_object_read`）：按 `version`（`active`/`inactive`/`workingArea`）读源 码，`member` 收窄到一个方法，`include` 读类的包含；`offset`/`maxLines` 分页，超出字节预算报错而不是静默截断。`FUGR/I` 与 `FUGR/FF` 要在 `name` 旁加 `group`；对 `SAPL<group>` 或 `L<group>…` 的 404 会点名能读的路子（`FUGR/I` + `group`、`adt_function action=include_list`）。目录里每个对象类型的 `type` 描述都写明键在哪里列（`adt_navigate action=object_types_list`）；未知类型点名最接近的键和拥有它的工具。
+- **D3**（`adt_object_read`）：按 `version`（`active`/`inactive`/`workingArea`）读源 码，`member` 收窄到一个方法，`include` 读类的包含；`offset`/`maxLines` 分页，超出字节预算报错而不是静默截断。`FUGR/I` 与 `FUGR/FF` 可在 `name` 旁加 `group`；不传时先经仓库搜索定位其函数组再读，只有搜索也定位不到才答 `E_ARGUMENTS` 并点名 `group`（对 `SAPL<group>` 或 `L<group>…` 的 404 仍会点名能读的路子：`FUGR/I` + `group`、`adt_function action=include_list`）。目录里每个对象类型的 `type` 描述都写明键在哪里列（`adt_navigate action=object_types_list`）；未知类型点名最接近的键和拥有它的工具。
 - **D4**（`adt_outline`）：列源码里的符号与行号，`structure: true` 改用对象结构资源（带嵌套、可见性与描述）。本地解析按语句读声明：链式 `TYPES:`/`DATA:` 的每一项都是一个符号，`BEGIN OF` 与 `END OF` 之间的分量不算，`DATA(...)` 按括号里的名字记一条。
 - **D5**（`adt_codeintel` `action=type_hierarchy_get`）：在 `type`+`name`+`line`+`column` 上取类型层级，`direction` 选 full/super/sub，`depth` 限层数；7.50 忽略后两者返回整棵树。
 - **D6**（`adt_element_info`）：按 `fullName` 或位置读元素的类型与属性（数据类型、长度、数据元素、四档标签、文档与链接），表字段用 `表.字段`；位置形式用 `type`+`name`（或 `uri`）加 `line`/`column`。方法参数与字典字段的所属表在 `members` 里分组给出，每组带自己的名字、类型与属性，不与元素自身的属性混在一起。版本在某个位置什么都描述不了时（关键字、空白）答 `empty: true` 并附说明：两版在此都答空的 `elementInfo` 文档，那是判决而不是解析失败。
@@ -656,7 +656,7 @@ action 名统一写成「实体 + 动词」，动词在最后：
 | K3 | `datapreview` | 按 DDL 源名预览 CDS 视图数据 | ADT | 读取 ADT ✅ | 读取 ADT ✅ |
 
 - **K1**（`adt_data_preview`）：`source=ddic` 时经 `POST /datapreview/ddic` 按实体名答列与行；`rowNumber` 是调用方上限，服务自身会多答一行，服务端把答复截到上限。<br>带 `filter` 时走自由式路由，语句是 `SELECT <columns> FROM <entity> WHERE <filter>`。只给 `columns` 不给 `filter` 时仍走实体路由，答复在这里按这些列投影，缺少的列以实体列名拒绝。发生过修补的答复带 `rewritten` 与 `note`，并在 `statement` 里给出拼出的语句。服务答了 `totalRows` / `queryExecutionTime` 时原样返回；`rowNumber` 限制的是返回行数，不是扫描行数。预览请求使用 `preview.timeoutMs`（默认 120 秒）。`source=cds` 按 DDL 源名读同一份行文档。
-- **K2**（`adt_data_sql`）：执行单条只读 `SELECT`；写语句由 `policy.sqlKeywords` 在发出前拒绝。语句先归一化：末尾 `;`、自带的 `INTO` 目标与 `UP TO n ROWS` 在发出前摘掉（后者的数字变成实际上限）。答复带 `rewritten`（数组，按应用顺序：`semicolon`、`into`、`up-to`、`paren`、`select-list`、`select-list-entity`）与说明改动内容的 `note`，未改写时两者都不出现；试过多个候选时带 `attempts`（候选 + 状态），`rowNumber` 是实际用的上限。那个版本无论怎么写都跑不了时（聚合、`WITH`、超过它所嵌那一行 255 字符）答 `E_SQL_UNSUPPORTED`，并列出试过的候选。语句长度、列名与括号的写法口径见第 14 章。裸 `SELECT <columns> FROM <entity>`（实体之后没有子句，允许 `*`）经 `POST /datapreview/ddic` 走 `route: ddic`：该路由在所有版本都执行普通 SQL（包括 freestyle 只执行 `GROUP BY` 的 7.50），答复在这里按请求的列投影，select list 列名走同一套字典修补。带子句的语句才走 freestyle：实测 8.16 对其原样作答（`route: freestyle`，没有 `rewritten`）并遵守 `rowNumber`（`executedQuery` 里带 `UP TO n ROWS`）；freestyle 拒绝该语句的版本回系统原话与实体列名。
+- **K2**（`adt_data_sql`）：执行单条只读 `SELECT`；写语句由 `policy.sqlKeywords` 在发出前拒绝。语句先归一化：末尾 `;`、自带的 `INTO` 目标与 `UP TO n ROWS` 在发出前摘掉（后者的数字变成实际上限）。写 `TOP n`（含 `TOP (n)`、`SELECT DISTINCT TOP n`）的语句在任何请求之前就以 `E_ARGUMENTS` 拒绝：ABAP Open SQL 没有 `TOP`，行数上限由 `rowNumber` 参数给，拒绝里点名它。答复带 `rewritten`（数组，按应用顺序：`semicolon`、`into`、`up-to`、`paren`、`select-list`、`select-list-entity`）与说明改动内容的 `note`，未改写时两者都不出现；试过多个候选时带 `attempts`（候选 + 状态），`rowNumber` 是实际用的上限。那个版本无论怎么写都跑不了时（聚合、`WITH`、超过它所嵌那一行 255 字符）答 `E_SQL_UNSUPPORTED`，并列出试过的候选。语句长度、列名与括号的写法口径见第 14 章。裸 `SELECT <columns> FROM <entity>`（实体之后没有子句，允许 `*`）经 `POST /datapreview/ddic` 走 `route: ddic`：该路由在所有版本都执行普通 SQL（包括 freestyle 只执行 `GROUP BY` 的 7.50），答复在这里按请求的列投影，select list 列名走同一套字典修补。带子句的语句才走 freestyle：实测 8.16 对其原样作答（`route: freestyle`，没有 `rewritten`）并遵守 `rowNumber`（`executedQuery` 里带 `UP TO n ROWS`）；freestyle 拒绝该语句的版本回系统原话与实体列名。
 - **K3**（`adt_data_preview` `source=cds`）：经 `POST /datapreview/cds`（参数 `ddlSourceName`）读 DDL 源并答列与行，路由字段为 `route: cds`。
 
 ## 12. Bridge（RFC 桥）
@@ -763,6 +763,8 @@ action 名统一写成「实体 + 动词」，动词在最后：
 不改写、按系统原话或 `E_SQL_UNSUPPORTED` 答复：聚合（`COUNT`、`SUM`、`MIN`、`MAX`、`AVG` 等）、`WITH`、
 `ORDER BY ... DESC`、表别名、连接、子查询、`UNION`、`FOR ALL ENTRIES`、`HAVING`，以及任何放不进所嵌那一行
 255 字符的语句。
+
+`TOP n` 也不改写：ABAP Open SQL 没有 `TOP`，写了就在发请求前答 `E_ARGUMENTS`，拒绝里点名承载行数上限的 `rowNumber` 参数。
 
 ### 14.4 括号与空白
 

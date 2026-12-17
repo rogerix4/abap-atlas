@@ -4,6 +4,30 @@ Notable changes to this package, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version numbers follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.2] - 2026-12-17
+
+### Changed
+
+- A refusal whose answer carries structured details now also carries the error envelope in
+  `structuredContent`: an unknown column names the entity and the columns it offers, and a freestyle
+  refusal lists the entity's columns, so the caller reads them instead of probing. Plain refusals keep
+  their text-only shape.
+- `adt_data_sql` refuses a statement that writes `TOP n` (`TOP (n)`, `SELECT DISTINCT TOP n`) with
+  `E_ARGUMENTS` before any request and names `rowNumber` as the row cap; the tool's own schema says
+  the same, and `docs/CAPABILITY.md` in both languages records the rule.
+- `adt_object_read` resolves the function group of a `FUGR/FF` itself when the caller names no
+  `group`: the group comes from the repository search and the read proceeds; only a name that search
+  cannot place is refused with `E_ARGUMENTS` naming `group`.
+- The bridge probe reports the real reason a module answered nothing — a SOAP fault or a status
+  sentence, and a generation mismatch names both versions — instead of `got no answer`.
+- The bridge install no longer fails on a single read-back while a first import is still landing:
+  the generation probe is repeated within a bounded wait (12 asks, 5 s apart), and only for the
+  outcomes that mean the activation is still running — another generation, an empty `EV_RESULT`, or
+  an expired deadline. A SOAP fault or a status the release sent is answered at once with its own
+  reason, so a permanent refusal costs no wait.
+- Native binaries were rebuilt from the updated core for `win32-x64`, `darwin-arm64`, `darwin-x64`
+  and `linux-x64`.
+
 ## [1.1.1] - 2026-12-17
 
 ### Added
