@@ -92,8 +92,8 @@ configuration enables it.
 is decided by `policy.sqlKeywords`, which starts empty in every mode. The check strips literals and
 comments first and then compares word by word, so a standalone `DELETE` is refused before the request
 leaves the process and the answer names it, while a column called `delete_flag` is data. `data_preview`
-is not a substitute: it takes a table or view name plus a row count, with no `WHERE`, no join and no
-aggregate.
+is not a substitute for `sql`: without it the preview takes a table or view name plus a row count, or
+a `filter` on that one entity, with no join and no aggregate.
 
 The in-system bridge is the one surface where a read still needs a write capability: a surface with no
 ADT resource is served by an ABAP module in the `$TMP` function group, so the bridge has to be
@@ -206,7 +206,8 @@ On ABAP 7.50 the freestyle node is the Web Dynpro data preview (exception namesp
 aggregating statements whose select list is made of field names and answers a plain `SELECT` with a
 name error. abap-atlas no longer rewrites a statement for that backend (no added `GROUP BY`, no `*`
 expansion): `adt_data_preview` without `filter` and a bare `adt_data_sql` SELECT read rows through
-the DDIC or CDS entity route.
+the DDIC or CDS entity route, and a statement that freestyle refuses on a single entity is retried as
+one complete `SELECT` on `POST /datapreview/ddic` (`route: ddic-statement`).
 The node also embeds every line in an ABAP text literal of at most 255 characters; a statement wider
 than that is refused with its length (`E_SQL_UNSUPPORTED`) instead of being sent cut. `GET` on that
 node answers `405`.
@@ -690,7 +691,7 @@ itself are declared in `src/kernel/errors.ts`. `details.gate` carries the same f
 | `details.gate` | Who refused | Meaning |
 | --- | --- | --- |
 | `abap-atlas:sql` | this server, before any request | `details.rule` names the rule: `empty`, `single-statement`, `sqlKeywords`, `statement-shape`, `order-desc`, `preview-write`, `entity-name` |
-| `abap-backend:datapreview` | the SAP release | policy allowed it; the release's freestyle preview runs single-table SELECTs only |
+| `abap-backend:datapreview` | the SAP release | policy allowed it; the release's preview refused that statement (its freestyle route runs only what that release supports) |
 | `policy.capabilities` / `mode` | this server | the capability switch or the system mode does not include it |
 
 For all of these, run `abap-atlas doctor` first: it prints the effective policy, so a missing

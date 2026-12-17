@@ -276,7 +276,7 @@ action 名统一写成「实体 + 动词」，动词在最后：
 - **C3**（`adt_navigate` `action=object_types_list`）：给类型键、标签、类别、URI 模板与名称长度上限；`filter`、`capability`、`authorization` 过滤，答复另给 `capabilities` 与 `authorizations` 直方图，缺字段以 `absentFields` 点名。
 - **C4**（`adt_repository` `action=facets_get`, `action=property_values_get`, `action=virtual_folders_list`）：`facets_get` 列可分组维度，`property_values_get` 给某维度取值，`virtual_folders_list` 按 `query` 归组并给对象数；分面带 `preCondition` 时用错被 422 拒绝，7.50 未公布该集合。
 - **C5**（`adt_repository` `action=release_states_list`, `action=abap_language_versions_list`, `action=executable_object_types_list`, `action=transport_properties_get`, `action=generators_list`）：四张词表：`release_states_list`、`abap_language_versions_list`、`executable_object_types_list`、`generators_list`；7.50 只答 `release_states_list` 与 `executable_object_types_list`，`abap_language_versions_list` 与 `transport_properties_get` 按名称拒绝（该版本未公布），`generators_list` 答 `E_CAPABILITY_MISSING`。`transport_properties_get` 不是词表：要给 `uri`，答该对象的传输状态，空文档表示未记录。
-- **C6**（`adt_object_uri`）：给 ADT URI 与 `adt://<系统>/<路径>` 链接，并读对象文档答 `exists` 与简短描述。
+- **C6**（`adt_object_uri`）：给 ADT URI 与 `adt://<系统>/<路径>` 链接，并读对象文档答 `exists` 与简短描述。类型的主集合未公布时，探测改用已公布的替代集合（7.50 实测：`/sap/bc/adt/ddic/tables` 不存在，`/sap/bc/adt/ddic/structures` 同时服务透明表）；只有在版本确实服务该类型的集合时，`404` 才当作“不存在”。若版本一个集合都不服务（7.50 搜索把表答在 `/vit/wb/object_type/tabldt/...`），`exists` 答 `null`、`reason: collection-not-served`，并提示用 `adt_search` 取对象自己的 URI。DDIC 视图（`VIEW/DV`）经 `/sap/bc/adt/vit/wb/object_type/viewdv/object_name/{name}` 这一通用工作台属性文档探测。实测：此前对一个搜索一秒前刚列出的表答了 `exists: false`。
 - **C7**（`adt_repository` `action=full_name_get`）：由对象 URI 反查 TADIR 四字段与工作台类型键，也可传 `type`+`name`+`group`；`fullName` 与 `scope` 在服务端为空时不出现在答复里并附一句说明，映射不到时 `mapped: false`。
 - **C8**（`adt_repository` `action=nodepath_get`）：给对象在仓库树中的层级，每层带 URI、类型、名称、上级 URI 与类别。
 
@@ -353,6 +353,7 @@ action 名统一写成「实体 + 动词」，动词在最后：
 - **D10**（`adt_aff` `action=read`）：读一个 AFF 文件，给 `lineRange`/`totalLines`/`truncated`、字节数与 sha；短名可用，未声明的名字以 `E_INVALID_ARGUMENT` 拒绝并列出全部 AFF 名。
 - **D11**（`adt_aff` `action=specification_get`）：给服务器驱动对象的 JSON 模式与表单配置；普通对象答 `jsonSchema: null`，并逐文件给存在性与媒体类型。
 - **D12**（`adt_any_object` `action=resolve`, `action=get`, `action=set`, `action=delete`）：`resolve` 给标签、寻址方式、URI 模板、媒体类型与名称长度上限；`get` 给文档原文；`set` 写的是**对象文档**（该类型自己 PUT 收的 XML，不是源码文本）并激活，且必须给 `packageName`，因为 `policy.writePackages` 按它校验；`delete` 走通用删除服务，用对象文档与源码两处确认消失，因此没有该服务的版本（7.50）按名称拒绝并指向 `adt_object_delete`。`vit` 地址只对部分类型作答（其余类型答 `uriMappingError`），因此不作存在性依据。
+- **DDIC 同名解析（D1–D4、D8）**：`TABL`、`STRU`、`TTYP`、`VIEW`、`DDLS` 共用的名字在同一次调用里完成自愈。工具先用仓库 quickSearch 查精确名字，再用准确类型重新执行自己的读取（SQL 视图名能映射到 CDS 视图时同时改成 CDS 视图名），并在答复里加 `requestedType`、`resolvedType`、`resolvedTypeLabel`、改名时的 `requestedName`/`resolvedName` 以及说明解析类型的 `typeNote`。读取走替代集合时，先做这次搜索预检再读（7.50 实测：`/ddic/tables` 未公布，`/ddic/structures` 同时服务表与生成的 DDIC 视图）。生成的 DDIC 视图（`VIEW/DV`）在 ADT 上没有 DDL 源：`/sap/bc/adt/ddic/views/{name}` 会答 500 HTML 页，因此从不请求；`adt_object_read` 从 `/vit/wb/object_type/viewdv/object_name/{name}` 返回通用属性文档，并说明没有 DDL 源、行列该从哪里读，`adt_object_meta`、`adt_object_bundle`、`adt_outline`、`adt_object_uri` 也用同一份文档。CDS 视图名或 `@AbapCatalog.sqlViewName` 给出的 SQL 视图名，经 `CDSVIEWS`（8.16）或 `RSODPABAPCDSVIEW`（7.50）映射到 `DDLS`，查询走 `POST /datapreview/ddic` 并在请求体给完整 `SELECT`。所有候选都读不到时，只答请求类型自己的 `E_NOT_FOUND`，不拿调用方没问的类型说事。
 
 ### 4.2 重构与代码导航
 
@@ -655,8 +656,8 @@ action 名统一写成「实体 + 动词」，动词在最后：
 | K2 | `datapreview/freestyle` | 自由式数据预览 | ADT | 读取 ADT ✅ | 读取 ADT ✅ |
 | K3 | `datapreview` | 按 DDL 源名预览 CDS 视图数据 | ADT | 读取 ADT ✅ | 读取 ADT ✅ |
 
-- **K1**（`adt_data_preview`）：`source=ddic` 时经 `POST /datapreview/ddic` 按实体名答列与行；`rowNumber` 是调用方上限，服务自身会多答一行，服务端把答复截到上限。<br>带 `filter` 时走自由式路由，语句是 `SELECT <columns> FROM <entity> WHERE <filter>`。只给 `columns` 不给 `filter` 时仍走实体路由，答复在这里按这些列投影，缺少的列以实体列名拒绝。发生过修补的答复带 `rewritten` 与 `note`，并在 `statement` 里给出拼出的语句。服务答了 `totalRows` / `queryExecutionTime` 时原样返回；`rowNumber` 限制的是返回行数，不是扫描行数。预览请求使用 `preview.timeoutMs`（默认 120 秒）。`source=cds` 按 DDL 源名读同一份行文档。
-- **K2**（`adt_data_sql`）：执行单条只读 `SELECT`；写语句由 `policy.sqlKeywords` 在发出前拒绝。语句先归一化：末尾 `;`、自带的 `INTO` 目标与 `UP TO n ROWS` 在发出前摘掉（后者的数字变成实际上限）。写 `TOP n`（含 `TOP (n)`、`SELECT DISTINCT TOP n`）的语句在任何请求之前就以 `E_ARGUMENTS` 拒绝：ABAP Open SQL 没有 `TOP`，行数上限由 `rowNumber` 参数给，拒绝里点名它。答复带 `rewritten`（数组，按应用顺序：`semicolon`、`into`、`up-to`、`paren`、`select-list`、`select-list-entity`）与说明改动内容的 `note`，未改写时两者都不出现；试过多个候选时带 `attempts`（候选 + 状态），`rowNumber` 是实际用的上限。那个版本无论怎么写都跑不了时（聚合、`WITH`、超过它所嵌那一行 255 字符）答 `E_SQL_UNSUPPORTED`，并列出试过的候选。语句长度、列名与括号的写法口径见第 14 章。裸 `SELECT <columns> FROM <entity>`（实体之后没有子句，允许 `*`）经 `POST /datapreview/ddic` 走 `route: ddic`：该路由在所有版本都执行普通 SQL（包括 freestyle 只执行 `GROUP BY` 的 7.50），答复在这里按请求的列投影，select list 列名走同一套字典修补。带子句的语句才走 freestyle：实测 8.16 对其原样作答（`route: freestyle`，没有 `rewritten`）并遵守 `rowNumber`（`executedQuery` 里带 `UP TO n ROWS`）；freestyle 拒绝该语句的版本回系统原话与实体列名。
+- **K1**（`adt_data_preview`）：`source=ddic` 时经 `POST /datapreview/ddic` 按实体名答列与行；`rowNumber` 是调用方上限，服务自身会多答一行，服务端把答复截到上限。<br>带 `filter` 时走自由式路由，语句是 `SELECT <columns> FROM <entity> WHERE <filter>`。自由式路由拒绝该语句时，改用 `POST /datapreview/ddic` 并在请求体发同一条完整 `SELECT` 重试（7.50 实测：那边的 freestyle 只执行聚合语句）；该兜底答复为 `route: ddic-statement` 并带说明，只有重试也被拒时才返回自由式路由的原话。只给 `columns` 不给 `filter` 时仍走实体路由，答复在这里按这些列投影，缺少的列以实体列名拒绝。发生过修补的答复带 `rewritten` 与 `note`，并在 `statement` 里给出拼出的语句。服务答了 `totalRows` / `queryExecutionTime` 时原样返回；`rowNumber` 限制的是返回行数，不是扫描行数。预览请求使用 `preview.timeoutMs`（默认 120 秒）。`source=cds` 按 DDL 源名读同一份行文档。
+- **K2**（`adt_data_sql`）：执行单条只读 `SELECT`；写语句由 `policy.sqlKeywords` 在发出前拒绝。语句先归一化：末尾 `;`、自带的 `INTO` 目标与 `UP TO n ROWS` 在发出前摘掉（后者的数字变成实际上限）。写 `TOP n`（含 `TOP (n)`、`SELECT DISTINCT TOP n`）的语句在任何请求之前就以 `E_ARGUMENTS` 拒绝：ABAP Open SQL 没有 `TOP`，行数上限由 `rowNumber` 参数给，拒绝里点名它。答复带 `rewritten`（数组，按应用顺序：`semicolon`、`into`、`up-to`、`paren`、`select-list`、`select-list-entity`）与说明改动内容的 `note`，未改写时两者都不出现；试过多个候选时带 `attempts`（候选 + 状态），`rowNumber` 是实际用的上限。那个版本无论怎么写都跑不了时（聚合、`WITH`、超过它所嵌那一行 255 字符）答 `E_SQL_UNSUPPORTED`，并列出试过的候选。语句长度、列名与括号的写法口径见第 14 章。裸 `SELECT <columns> FROM <entity>`（实体之后没有子句，允许 `*`）经 `POST /datapreview/ddic` 走 `route: ddic`：该路由在所有版本都执行普通 SQL（包括 freestyle 只执行 `GROUP BY` 的 7.50），答复在这里按请求的列投影，select list 列名走同一套字典修补。带子句的语句走 freestyle：实测 8.16 对其原样作答（`route: freestyle`，没有 `rewritten`）并遵守 `rowNumber`（`executedQuery` 里带 `UP TO n ROWS`）；freestyle 拒绝一条只指向单个实体的语句时，同一条只读 `SELECT` 在 `POST /datapreview/ddic` 上重试（`route: ddic-statement`，带说明）。只有这次重试也被拒，才把 freestyle 的原话与实体列名返回。
 - **K3**（`adt_data_preview` `source=cds`）：经 `POST /datapreview/cds`（参数 `ddlSourceName`）读 DDL 源并答列与行，路由字段为 `route: cds`。
 
 ## 12. Bridge（RFC 桥）
@@ -715,19 +716,22 @@ action 名统一写成「实体 + 动词」，动词在最后：
 
 ## 14. 专题：预览语句的口径与改写
 
-`adt_data_sql` 与 `adt_data_preview` 带 `filter` 的那条路都落到 `/sap/bc/adt/datapreview/freestyle`。
-什么能到达这个端点，在发出请求之前一次判定；版本拿到之后会怎么处理，是本章余下的内容。
+`adt_data_sql` 与 `adt_data_preview` 带 `filter` 的那条路都先尝试 `/sap/bc/adt/datapreview/freestyle`。
+什么能到达这个端点，在发出请求之前一次判定；freestyle 拒绝后改用 `POST /datapreview/ddic` 发送一条完整 `SELECT`；
+两个路由各自怎么被版本处理，是本章余下的内容。
 
 ### 14.1 后端差异
 
-- 实体路由（`POST /datapreview/ddic`）只收实体名、不收子句，执行的是普通 SQL：`adt_data_preview` 不带
-  `filter` 时用它取表或视图的前几行，`adt_data_sql` 对裸 `SELECT <columns> FROM <entity>` 也用它，
-  并在服务端按请求的列投影（select list 列名走同一套字典修补）。这类请求不携带 SQL 文本，因此 freestyle
-  的 255 字符单行限制不适用于它。
+- 实体路由（`POST /datapreview/ddic`）按实体名执行普通 SQL：请求体可以为空（取该实体的前几行），也可以是
+  一条完整 `SELECT`（语句兜底路由）。`adt_data_preview` 不带 `filter` 时用它取表或视图的前几行，`adt_data_sql`
+  对裸 `SELECT <columns> FROM <entity>` 也用它，并在服务端按请求的列投影（select list 列名走同一套字典修补）。
+  这类裸请求不携带 SQL 文本，因此 freestyle 的 255 字符单行限制不适用于它；带完整 `SELECT` 请求体的兜底
+  答复为 `route: ddic-statement`。
 - 自由式路由收一条语句。有些版本由 Web Dynpro 数据预览承担它，该预览只执行选择列表由字段名组成的聚合语句，
   并且**以换行为语句结尾**。7.50 实测：`OBJ_NAME` + 换行 + `LIKE` 到达时变成 `OBJ_NAMELIKE`，两行的请求体会
-  按第二行报语法错。abap-atlas 不再为该后端改写语句：裸 `SELECT` 改走实体路由，带子句的语句回系统原话与实体列名。
-  那边的语句是一行、最多 255 个字符（`ABAP_MAX_CHAR_COUNT`），更长的根本跑不了：按 `E_SQL_UNSUPPORTED` 答复。
+  按第二行报语法错。abap-atlas 不再为该后端改写语句：裸 `SELECT` 改走实体路由，带子句的语句在实体路由上以完整
+  `SELECT` 重试。那边的语句是一行、最多 255 个字符（`ABAP_MAX_CHAR_COUNT`），更长的根本跑不了：按
+  `E_SQL_UNSUPPORTED` 答复。
 - `rowNumber` 是上限：服务会多答一行，答复按上限截断。
 
 ### 14.2 客户端采用的规则
@@ -783,5 +787,5 @@ action 名统一写成「实体 + 动词」，动词在最后：
 - **`E_SQL_UNSUPPORTED`** 是"那个版本无论怎么写都跑不了"的拒绝：聚合、`WITH`、或比它所嵌那一行更宽的语句。
   它点出限制与出路（用 `adt_data_preview` 读表或收窄列名）。
 - `adt_data_preview` 带 `filter` 时拼出 `SELECT <columns> FROM <entity> WHERE <filter>`，走同一套修补与
-  同一道闸门，因此那边的拒绝也带相同的 `rule` 名；答复在 `statement` 里给出拼出的语句。只给 `columns`
-  不给 `filter` 时仍走实体路由，答复在这里按请求的列投影。
+  同一道闸门，因此那边的拒绝也带相同的 `rule` 名；答复在 `statement` 里给出拼出的语句，freestyle 拒绝时
+  兜底为 `route: ddic-statement`。只给 `columns` 不给 `filter` 时仍走实体路由，答复在这里按请求的列投影。

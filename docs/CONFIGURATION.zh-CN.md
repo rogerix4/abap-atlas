@@ -81,7 +81,7 @@ abap-atlas doctor          # connect to every system and print its effective pol
 `sql` 默认开启，因为单靠这个开关并不能写入：一条语句可以使用哪些 DML/DDL 词由
 `policy.sqlKeywords` 决定，它在每种 mode 下都从空开始。检查先剥离字面量和注释，然后逐词比较，所以一个单独出现的
 `DELETE` 会在请求离开本进程之前被拒绝，并且答复会点出它，而名为 `delete_flag` 的列只是数据。
-`data_preview` 无法替代它：预览只接受表名或视图名加行数，不能有 `WHERE`、不能有连接、不能有聚合。
+`data_preview` 无法替代它：不开 `sql` 时预览只接受表名或视图名加行数，或者对这一个实体加 `filter`，不能有连接、不能有聚合。
 
 系统内 bridge 是唯一一处读取仍然需要写入能力的地方：没有 ADT 资源的界面由 `$TMP` 函数组中的一个 ABAP 模块来服务，所以
 bridge 必须先安装它才能作答。该安装需要 `write` **或** `activate`，以及允许其中之一的 mode，这意味着它在
@@ -189,7 +189,8 @@ mode 不允许的关键词是配置错误，会在加载配置时被拒绝并点
 在 ABAP 7.50 上，freestyle 节点是 Web Dynpro 数据预览（异常命名空间
 `http://www.sap.com/adt/wda/dataPreview`，类型 `ExceptionDataPreviewGeneral`），它只执行选择列表由字段名组成的
 聚合语句，普通 `SELECT` 会得到名字错误。abap-atlas 不再为该后端改写语句（不加 `GROUP BY`、不展开 `*`）：
-不带 `filter` 的 `adt_data_preview` 和裸 `adt_data_sql` SELECT 走 DDIC / CDS 实体路由读取行。该节点还把每 一行嵌进最多 255 字符的 ABAP
+不带 `filter` 的 `adt_data_preview` 和裸 `adt_data_sql` SELECT 走 DDIC / CDS 实体路由读取行，只指向单个实体、
+被 freestyle 拒绝的语句则改在 `POST /datapreview/ddic` 上以一条完整 `SELECT` 重试（`route: ddic-statement`）。该节点还把每 一行嵌进最多 255 字符的 ABAP
 文本字面量；超过的语句会被明确拒绝并报出长度（`E_SQL_UNSUPPORTED`），而不是发出去被截断。对该节点发
 `GET` 会得到 `405`。
 
@@ -633,7 +634,7 @@ bridge 为某个 release 上 ADT 不提供的界面提供服务（屏幕、Smart
 | `details.gate`                 | 谁拒绝了                 | 含义 |
 | ------------------------------ | ------------------------ | --- |
 | `abap-atlas:sql`               | 本服务器，在任何请求之前 | `details.rule` 指出规则：`empty`、`single-statement`、`sqlKeywords`、`statement-shape`、`order-desc`、`preview-write`、`entity-name` |
-| `abap-backend:datapreview`     | SAP release              | 策略允许了它；该 release 的 freestyle 预览只运行单表 SELECT |
+| `abap-backend:datapreview`     | SAP release              | 策略允许了它；该 release 的预览拒绝了这条语句（freestyle 路由只执行该版本支持的形式） |
 | `policy.capabilities` / `mode` | 本服务器                 | capability 开关或系统 mode 不包含该 capability |
 
 对以上每一项，都请先运行 `abap-atlas doctor`。它会打印有效策略，
