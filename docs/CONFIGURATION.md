@@ -291,7 +291,7 @@ cases: neither the journal nor a backup may turn a completed change into an erro
 inactive versions are not copied.
 
 The manifest is written last and carries the SHA-256 of every file, so a backup whose manifest is
-missing did not finish. Files older than 30 days are removed by the first store write of the process,
+missing did not finish. Files older than 90 days are removed by the first store write of the process,
 by reading the stamp out of the file name: one directory scan, no recursion.
 
 ## 8. Credentials
@@ -317,9 +317,9 @@ system:
 S4D_100_DEVELOPER
 ```
 
-The record itself lives in the pure-Rust encrypted file store under `abap-atlas/secrets` (SHA-256
-CTR + HMAC-SHA256 authenticated encryption, with `0600` permissions on Unix and zero OS keychain
-dependencies). Nothing leaves the machine: the form posts to `127.0.0.1`, and the answer is
+The record itself lives in the pure-Rust encrypted file store: `%LOCALAPPDATA%\abap-atlas\secrets`
+on Windows and `~/.abap-atlas/secrets` elsewhere (SHA-256 CTR + HMAC-SHA256 authenticated
+encryption, with `0600` permissions on Unix and zero OS keychain dependencies). Nothing leaves the machine: the form posts to `127.0.0.1`, and the answer is
 written and then dropped.
 
 Ask for it once:

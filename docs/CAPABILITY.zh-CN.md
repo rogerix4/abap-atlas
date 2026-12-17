@@ -696,7 +696,13 @@ action 名统一写成「实体 + 动词」，动词在最后：
 | L6 | `features/bridge/dispatch` | 事务码 | Bridge | 读取 ADT ➖ / Bridge ✅ | 读取 ADT ➖ / Bridge ✅ |
 
 - **L6**（`adt_transaction` `action=list`, `action=read`, `action=create`, `action=update`, `action=delete`）：参数：`transaction`、`description`、`transactionType`（`R` 报表 / `D` 对话框 / `P` 参数）、`program`、`screen`、`calledTransaction`、`packageName`、`transportRequest`、`query`、`maxResults`。`list` 按 `query` 列码与文本；`read` 给类型、程序、屏幕、文本与包；`create`/`update` 建改成三类事务，未给出的程序、屏幕、类型、文本与包沿用现状（update 先读当前行再合并：模块对未给的包会写自己的默认值 `$TMP`，首次实测就把事务码挪出了原包）；`delete` 删，不存在时按幂等成功答复；`adt_object_delete type=TRAN` 走同一删除。`$TMP` 的写删不需要请求，其它包需要 `transportRequest`，未给号时答复带 `transportIgnored`。两个版本实测：`create` 以报表事务写入 `ZL1`，`read` 回答类型、程序、屏幕与文本，只给描述的 `update` 保留类型与程序（读回是新文本），`delete` 删除它。写入的答复给出 `version`（`ACTIVE`/`INACTIVE`：发布该 facet 的版本取自它，否则取自未激活清单）；两版实测都是 `ACTIVE`，因为模块自己就激活了事务码。两版都经 in-system API（事务码读写），bridge 关闭时答 `E_CAPABILITY_DISABLED`（`service-inactive`）。【依据】无 ADT 资源：事务码在任何版本都没有 ADT 集合，本行是 Bridge 行
+### 12.5 SMW0 MIME 对象
 
+| ID | 集合 | 能力 | 层 | 7.50 | 8.16 |
+| -- | --- | --- | --- | ---: | ---: |
+| L7 | `features/bridge/dispatch` | SMW0 MIME 对象（`W3MI`） | Bridge | 读取 ADT ➖ / Bridge ✅<br>更新 ADT ➖ / Bridge ✅<br>删除 ADT ➖ / Bridge ✅ | 读取 ADT ➖ / Bridge ✅<br>更新 ADT ➖ / Bridge ✅<br>删除 ADT ➖ / Bridge ✅ |
+
+- **L7**（`adt_smw0` `action=info`, `action=download`; `adt_smw0_write` `action=upload`; `adt_smw0_delete` `action=delete`）：SMW0 MIME 对象，`RELID` 固定为 `MI`：`info` 返回 `objid`、`relid`、`filesize`、`mimetype`、`filename`、`extension`、`text`、`devclass` 与 `version`；`download` 把原始字节按 base64 分块返回，或写入 `localPath`；`upload` 从 `contentBase64`、`contentChunks` 或 `localPath` 新建或替换内容与元数据，`filename` 默认取 `objid`，`packageName` 默认沿用已有包或 `$TMP`，可传输包必须提供 `transportRequest`；`delete` 必须用 `confirm` 重复 `objid`。除 `MI` 之外的 `relid` 在调用桥之前就被拒绝。写操作受策略写门、`writeObjects`/`writePackages`、`requireConfirm` 与传输守卫约束。`delete` 删除内容与参数；可传输对象的 `TADIR` 行与 `E071` 条目要到请求释放后才消失（SAP 标准行为），答复会写明这一点。两个版本经桥实测：元数据一致、下载字节与上传字节相同、上传/更新/删除可往返；SMW0 MIME 对象没有 ADT 资源，因此本行是 Bridge 行，不计入 ADT 测量。bridge 关闭时工具答 `E_CAPABILITY_DISABLED`（`service-inactive`）。
 ## 13. ABAP Cloud
 
 ### 13.1 ABAP Cloud 契约

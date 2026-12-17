@@ -4,6 +4,30 @@ Notable changes to this package, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version numbers follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.1] - 2026-12-17
+
+### Added
+
+- SMW0 MIME object support through the in-system bridge: `adt_smw0` (`info`, `download`),
+  `adt_smw0_write` (`upload`) and `adt_smw0_delete` (`delete`) read, replace and remove SMW0
+  templates and attachments with metadata, base64 or `localPath` transfer, package and transport
+  validation, and the repeated confirmation delete requires. The capability matrix records it as
+  `L7` (12.5) and the published restricted build keeps it closed.
+
+### Changed
+
+- The CLI rejects help, version and unknown commands with `abap-atlas: unsupported command: ...`
+  instead of falling through to `serve`; there is no public usage command to explore.
+- Delete backups are kept for 90 days (was 30).
+- Records, secrets and configuration discovery use one platform data folder:
+  `%LOCALAPPDATA%\abap-atlas` on Windows and `~/.abap-atlas` elsewhere; `--config` and
+  `ABAP_ATLAS_CONFIG` expand `~`.
+- Native binaries were rebuilt from the updated core for `win32-x64`, `darwin-arm64`, `darwin-x64`
+  and `linux-x64`.
+- Error guidance names the missing argument or unsupported operation more directly: FUGR/FF
+  `group` requirements in `adt_where_used`, table aliases in `adt_data_sql`, `adt_keyword_doc`
+  arguments, POST-only program and class run routes, and `adt_help tool=<name>` suggestions.
+
 ## [1.1.0] - 2026-12-17
 
 ### Added
