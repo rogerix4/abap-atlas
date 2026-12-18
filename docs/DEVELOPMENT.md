@@ -35,7 +35,7 @@ docs/                 public reference
 
 The native manifest is **written by the build that produces the binary**, not here: it carries that
 build's `builtAt`, the compiler, the target triple and the digest of every file that ships.
-`scripts/manifest.mjs` verifies it - byte length and SHA-256 - so a mismatch fails at build time
+`scripts/manifest.mjs` verifies it (byte length and SHA-256), so a mismatch fails at build time
 instead of on a user's machine. A build that produces only the working copy writes no manifest,
 because a manifest describes what ships.
 
@@ -57,7 +57,7 @@ What a change has to update here is the part a user reads and the part that is v
 3. **The repository instructions** an agent reads: `AGENTS.md`, and the pointer files listed in
    section 4 when a new client needs one.
 
-`npm run verify` - typecheck, architecture gate, Markdown gate - is the gate every change passes
+`npm run verify` (typecheck, architecture gate, Markdown gate) is the gate every change passes
 before it is committed.
 
 ### 2.1 Compatibility with abap-atlas-skill

@@ -38,7 +38,7 @@ in `$TMP`.
 ## 2. What to send
 
 - **Bug report**: what you called, what came back, what the system actually did. A tool that answers
-  `ok` while nothing changed is the most important defect class in this project - report it.
+  `ok` while nothing changed is the most important defect class in this project: report it.
 - **New tool or action**: open an issue naming the ADT resource, the media type the server answers,
   and one real request/response pair. A path that exists only in a design does not justify an
   implementation.

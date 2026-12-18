@@ -27,14 +27,14 @@ abap-atlas doctor          # connect to every system and print its effective pol
 
 | 键              | 类型     | 默认值                      | 含义 |
 | --------------- | -------- | --------------------------- | --- |
-| `startSystems` | string[] | `[]`（全部） | 本进程**启动**的系统 id，按顺序；第一个是主系统，省略 `system` 的工具调用由它应答，`[]` 启动所有已配置系统。每一项都是 `systems[].id`；`adt_object_delete` 始终必须指明系统 |
+| `startSystems` | string[] | `[]`（全部） | 本进程**启动**的系统 id，按顺序；第一个是主系统，省略 `system` 的工具调用由它应答，`[]` 启动所有已配置系统。每一项都是 `systems[].id`；没有任何工具（包括 `adt_object_delete`）要求必须显式给系统 |
 | `systems`       | array    | 必填                        | 每个 SAP 客户端一项 |
 | `policy`        | object   | 见下文                      | 每个系统都继承的默认值 |
 | `http`          | object   | 见下文                      | 传输超时与并发 |
 | `server`        | object   | stdio、loopback、无入站认证 | 传输、监听与入站认证。见下文 `server` 一节 |
 | `store`         | object   | 平台数据目录                | 每系统的台账与删除备份：`root` 是根目录 |
 | `exclude`       | string[] | `[]`                        | 本部署完全不提供的工具：命中项不会被注册，因此永远不会出现在 `tools/list` 中 |
-| `cache`         | object   | 见下文                      | 源码、元数据与 discovery 缓存的存活时间 |
+| `cache`         | object   | 见下文                      | discovery 缓存的存活时间（源码与元数据 TTL 键为兼容而保留） |
 | `wire`          | object   | 直连真实系统                | 交换字节从哪里来：`replay` 从目录取出应答、不开 socket，`record` 把每次交换写进目录。两者都用于离线工作；命令行的 `--record`、`--replay` 覆盖这一段 |
 
 未知键被忽略而不是拒绝，所以升级后的部署不会因为一个消失的设置而启动不了。`startSystems` 是决定跑哪些系统的唯一键：省略 `system` 的调用交给主系统，即列表里的第一个 id（例外是 `adt_system_list` 本身：省略 `system` 时它只列出可选 id）。
@@ -57,7 +57,7 @@ abap-atlas doctor          # connect to every system and print its effective pol
 | `auth.tokenUrl` / `auth.scope` | string | 仅 `oauth2`：令牌端点与 scope。客户端 id 与 secret 跟其他凭据一样，由登录表单问一次 |
 | `policy` | object | 覆盖顶层默认值 |
 | `preview.repairSelectList` | boolean | `true` | 预览拒绝的 select list 列名会被修正后重跑：与现有列相似度超过 80% 的直接替换（答案的 `fixedFields` 写明改成哪一列），否则移除（`removedFields`）。设为 `false` 则直接把 SAP 的拒绝报给调用方 |
-| `preview.timeoutMs` | number | `120000` | 数据预览类工具的逐请求超时（毫秒） 。非正值则沿用会话的长超时预算（`http.longTimeoutMs`） |
+| `preview.timeoutMs` | number | `120000` | 数据预览类工具的逐请求超时（毫秒）。非正值则沿用会话的长超时预算（`http.longTimeoutMs`） |
 | `include` / `exclude` | string[] | 该系统可选使用的工具名过滤器 |
 
 未知的 `mode` 按 `prd` 处理。因此写错只会让系统更严格，绝不会更宽松。
@@ -190,7 +190,7 @@ mode 不允许的关键词是配置错误，会在加载配置时被拒绝并点
 `http://www.sap.com/adt/wda/dataPreview`，类型 `ExceptionDataPreviewGeneral`），它只执行选择列表由字段名组成的
 聚合语句，普通 `SELECT` 会得到名字错误。abap-atlas 不再为该后端改写语句（不加 `GROUP BY`、不展开 `*`）：
 不带 `filter` 的 `adt_data_preview` 和裸 `adt_data_sql` SELECT 走 DDIC / CDS 实体路由读取行，只指向单个实体、
-被 freestyle 拒绝的语句则改在 `POST /datapreview/ddic` 上以一条完整 `SELECT` 重试（`route: ddic-statement`）。该节点还把每 一行嵌进最多 255 字符的 ABAP
+被 freestyle 拒绝的语句则改在 `POST /datapreview/ddic` 上以一条完整 `SELECT` 重试（`route: ddic-statement`）。该节点还把每一行嵌进最多 255 字符的 ABAP
 文本字面量；超过的语句会被明确拒绝并报出长度（`E_SQL_UNSUPPORTED`），而不是发出去被截断。对该节点发
 `GET` 会得到 `405`。
 
@@ -532,11 +532,11 @@ CORS 头。任何内容取决于来源的答复（包括拒绝）都会带上 `v
 | 键               | 默认值 | 含义 |
 | ---------------- | ------ | --- |
 | `discoveryTtlMs` | 600000 | `/sap/bc/adt/discovery` 得到的 capability 映射被复用多久 |
-| `metadataTtlMs`  | 60000  | 对象文档被复用多久，用于存在性、包和所有者 |
-| `sourceTtlMs`    | 15000  | 已保存的 ETag 被复用多久，用于一次条件源码读取（`If-None-Match`） |
+| `metadataTtlMs`  | 60000  | 被接受并由 `adt_system_info` 报告；本构建尚未实现对象元数据缓存 |
+| `sourceTtlMs`    | 15000  | 被接受并由 `adt_system_info` 报告；本构建尚未实现条件源码读取 |
 
-只缓存 ETag，从不缓存源码：重新读取会与系统重新校验，而变更过的对象总会以新内容作答。写入或激活会同时让 active 和
-inactive 两个条目失效。
+本构建只缓存 discovery 映射（`discoveryTtlMs`）。对象元数据与源码读取每次都发给系统；`metadataTtlMs` 与
+`sourceTtlMs` 为配置兼容而被接受并显示在 `adt_system_info` 中，但在这里不会启用缓存。
 
 ## 13. `bridge`
 
@@ -606,7 +606,7 @@ bridge 为某个 release 上 ADT 不提供的界面提供服务（屏幕、Smart
 | `E_LOCKED`                | 另一个会话持有该对象的锁，答复点名持有者。`adt_lock action=probe` 再问一次，`action=gc_run` 释放本进程持有的锁 |
 | `E_TRANSPORT_REQUIRED`    | 该包记录变更，但没有给请求号；答复会列出该包可用的请求 |
 | `E_TRANSPORT_LOCKED`      | 该对象已被某个打开的请求记录，组织器只接受那一个请求；答复点名它 |
-| `E_STALE_WRITE`           | `If-Match` 标签已不匹配未激活版本：先读对象，再写一次 |
+| `E_TRANSPORT_CONSENT`     | 目标请求属于其他用户；先征得属主同意并传 `confirmForeignRequest: true`，或换用自己的请求 |
 | `E_VERIFY_MISMATCH`       | 回读结果与写入内容不一致，因此没有任何东西被报告为完成 |
 | `E_ACTIVATION_FAILED`     | 对象带错误留在未激活清单里；答复列出激活器报告的错误 |
 | `E_SESSION_EXPIRED`       | 连续三次 `401` 封锁了该系统；执行 `adt_session_reset` |

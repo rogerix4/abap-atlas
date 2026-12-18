@@ -4,6 +4,25 @@ Notable changes to this package, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version numbers follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.4] - 2026-12-18
+
+### Changed
+
+- Container-scoped `FUGR/FF` and `FUGR/I` calls now resolve a missing `group` for every
+  existing-object tool (read, write, patch, delete, check, activate and batch `objects` entries)
+  from the repository quick search. An explicit `group` still wins, the resolved value is echoed as
+  `group` with `groupResolved: true`, multiple exact-name groups are reported as candidates without
+  guessing, and creation still requires `group` explicitly.
+- A write into another user's transport request is refused with `E_TRANSPORT_CONSENT` (owner named,
+  both ways forward) until `confirmForeignRequest: true` is passed.
+- Documentation corrected to match the runtime: `adt_object_delete` does not require an explicit
+  `system` (omitting it addresses the primary system like every other tool); conditional writes
+  (`If-Match` / `E_STALE_WRITE`) and metadata/source caches are not implemented in this build, and
+  `metadataTtlMs` / `sourceTtlMs` are documented as accepted/reported compatibility keys rather than
+  active caches.
+- Native binaries were rebuilt from the updated core for `win32-x64`, `darwin-arm64`, `darwin-x64`
+  and `linux-x64`.
+
 ## [1.1.3] - 2026-12-17
 
 ### Changed

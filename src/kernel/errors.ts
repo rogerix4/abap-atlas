@@ -48,7 +48,6 @@ type ErrorCode =
   // A delete the system refused because other objects still use this one, with those objects named
   // ("Used by N other DDIC objects" names none of them). The remedy is an order, not a retry.
   | "E_DEPENDENCY"
-  | "E_STALE_WRITE"
   | "E_CHECK_FAILED"
   | "E_ACTIVATION_FAILED"
   | "E_NOT_FOUND"

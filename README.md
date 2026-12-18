@@ -21,22 +21,25 @@
 
 > [!IMPORTANT]
 > **The published build is the restricted one: development systems only, and a shorter catalogue.**
-> The package carries a server per supported platform - Windows, macOS and Linux - and starts the one
-> that matches: every tool it serves comes from there, and no configuration is needed for it. What
-> ships is only the restricted build - a release decision, not the limit of what this code can do:
-> the full build of the same source starts systems in any mode and serves the whole catalogue, and it
-> is simply not published. The restricted build starts the systems `startSystems` lists - any number
-> of them - and every started entry must be `mode: "dev"`. `[]` starts every configured system with
-> the QAS and PRD entries dropped at start-up; a list that names one is refused. That is a data safety
-> trade (section 5), not a missing feature. A system that did not start is never loaded, connected or
-> listed. The catalogue is cut for the same reason: `tools/list` carries the core set this release
-> serves, and every other tool is reached through `adt_help` and `adt_invoke`, so a schema is an
-> answer rather than a cost paid on every request. [docs/RELEASE-PROFILE.md](docs/RELEASE-PROFILE.md)
-> says which chapters are left out, why, and what the full build does.
+>
+> The package carries one server per platform (Windows, macOS and Linux) and starts the one that
+> matches. Every tool it serves comes from that binary; no configuration selects it. Only the
+> restricted build ships. The full build of the same source starts systems in any mode and serves the
+> whole catalogue, and is not published.
+>
+> The restricted build starts the systems `startSystems` lists, each with `mode: "dev"`. With `[]`
+> every configured development entry starts and the QAS and PRD entries are dropped at start-up; a
+> list that names one is refused. That is a data safety trade (section 5), not a missing feature. A
+> system that did not start is never loaded, connected or listed.
+>
+> The catalogue is cut for the same reason: `tools/list` carries the core set this release serves,
+> and every other tool is reached through `adt_help` and `adt_invoke`, so a schema is an answer rather
+> than a cost paid on every request. [docs/RELEASE-PROFILE.md](docs/RELEASE-PROFILE.md) says which
+> chapters are left out and why.
 
 > [!IMPORTANT]
 > The target system must have ADT enabled, and the configured user must be allowed to use it.
-> This server is a client of the ADT REST API - the same API Eclipse ABAP Development Tools uses.
+> This server is a client of the ADT REST API, the same API Eclipse ABAP Development Tools uses.
 > Eclipse itself is not needed.
 
 ## 1. What it guarantees
@@ -51,7 +54,7 @@ An ADT status code is not a conclusion. Four rules shape every tool.
    allowlist and the object-name allowlist are evaluated in that order; any layer can refuse.
 3. **An answer without evidence is reported as such.** A resource that answers `200` with an empty
    body, or whose body means nothing without another field, is answered `E_CAPABILITY_MISSING` with
-   the resource named - never counted as success.
+   the resource named; it is never counted as success.
 4. **Capability is read from discovery.** Every session reads `/sap/bc/adt/discovery` once and
    validates every path against it. A misspelled path answers `E_CAPABILITY_MISSING` with the nearest
    published path, not a bare `404`.
@@ -127,16 +130,14 @@ from:
 cp abap-atlas.config.example.jsonc abap-atlas.config.jsonc
 ```
 
-The server starts the systems `startSystems` lists - any number of them - and `[]` starts every
-configured system. The published build takes development clients only (`"mode": "dev"`); the full
-build takes any mode. A system the list does not name is never loaded, connected or listed. Each
-started entry needs `endpoint.url`,
-`endpoint.client`, `endpoint.language`, `auth` and `"mode": "dev"`. `auth` says how the system signs
-in - `{ "type": "basic" }` - and nothing
-else: the user and the password are asked for once by the sign-in form (`adt_auth_login`) and kept in
-this machine's credential store. A host without a browser can write the same entry from a terminal:
-`abap-atlas secret set <system> <username>` reads the secret from stdin. The file is gitignored
-because it names real hosts. Every key is documented in [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+Each started entry needs `endpoint.url`, `endpoint.client` and `"mode": "dev"`. `endpoint.language`
+is optional: when omitted, no `sap-language` is sent and the session runs in the signed-in user's
+language. `auth` says how the system signs in, defaults to `{ "type": "basic" }`, and carries
+nothing else: the user and the password are asked for once by the sign-in form (`adt_auth_login`)
+and kept in this machine's credential store. A host without a browser can write the same entry from
+a terminal: `abap-atlas secret set <system> <username>` reads the secret from stdin. The file is
+gitignored because it names real hosts. Every key is documented in
+[docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 
 ### 2.3 Verify
 
@@ -203,24 +204,24 @@ Credentials are not environment variables of the client: the server reads them f
 credential store, or from the `env:`/`file:` reference the configuration names for that system, so no
 secret is written into a client payload.
 
-`--system <id>` sets the default system and validates it at startup. Every tool that reaches a system
-requires `system` explicitly: no tool picks a system for the caller, so a delete or an activation
-always addresses the client that was named.
+`--system <id>` makes that system the process primary system: it becomes the single entry of
+`startSystems` and is validated at startup. A call that omits `system` addresses the primary
+system, the first id in `startSystems`; no tool, including `adt_object_delete`, requires `system`
+explicitly.
 
 ## 3. What it can do
 
 The full catalogue is **94 tools and 206 actions**; the published (restricted) build serves **68 tools
-and 122 actions**. `tools/list` carries the core set in both - 23 tools in the full build, 22 in the
-published one - and every other tool is reached through `adt_invoke` after `adt_help tool=<name>`
+and 122 actions**. `tools/list` carries the core set in both (23 tools in the full build, 22 in the
+published one), and every other tool is reached through `adt_invoke` after `adt_help tool=<name>`
 documents its arguments. In the full catalogue 62 tools take an `action` parameter, which groups the
 verbs under one noun; a mixed tool keeps its read-only actions on its own name and carries writes on
-`<tool>_write` / `<tool>_delete`. A tool that takes `type` accepts
-the 29 repository object keys (`adt_navigate
-action=object_types_list` prints the current list) and 8 further keys for objects ADT publishes no
-resource for: `SHLP`, `DYNP`, `CUAD`, `SSFO`, `SSST`, `TRAN`, `ENHS`, `ENHO`. How far each of those
-can be created, read, changed and deleted differs per release; an unsupported step is refused before
-a request is sent, and the chapters [RELEASE-PROFILE.md](docs/RELEASE-PROFILE.md) closes are refused
-as a whole, by tool name and by object type.
+`<tool>_write` / `<tool>_delete`. A tool that takes `type` accepts the 29 repository object keys
+(`adt_navigate action=object_types_list` prints the current list) and 8 further keys for objects ADT
+publishes no resource for: `SHLP`, `DYNP`, `CUAD`, `SSFO`, `SSST`, `TRAN`, `ENHS`, `ENHO`. How far
+each of those can be created, read, changed and deleted differs per release; an unsupported step is
+refused before a request is sent, and the chapters [RELEASE-PROFILE.md](docs/RELEASE-PROFILE.md)
+closes are refused as a whole, by tool name and by object type.
 
 | Task | Tools |
 | --- | --- |
@@ -248,7 +249,7 @@ server publishes is the authority.
 | --- | --- |
 | An interactive debugger | It is a stateful session a tool call cannot hold; a breakpoint on a shared client stops someone else's work |
 | Running arbitrary ABAP | ABAP has no sandbox, so a package allowlist cannot constrain what the code does at run time |
-| Applying ATC quickfixes | A proposal is computed in an Eclipse workspace refactoring; a headless server has no such workspace |
+| Applying ATC quickfixes | `adt_atc` answers a candidate's deltas and writes no object; applying them is the editor's job |
 | Writing message long texts | The long-text resource is read-only; writing it means an unverified insert into a classic table |
 | Starting background jobs | Job scheduling belongs to the system's own administration interface |
 | Editing dynpro, Web Dynpro, BSP or freestyle UI5 | These are not ADT resources; the SmartForm tools move a whole XML document and do not edit a layout |
@@ -324,13 +325,16 @@ npm run doctor     # connect to every configured system and print its policy
   other sequences, drawn.
 - [docs/CAPABILITY.md](docs/CAPABILITY.md): the capability matrix, tool by tool and release by
   release.
+- [docs/RELEASE-PROFILE.md](docs/RELEASE-PROFILE.md): what the published build starts and which
+  chapters it leaves out.
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): layout, adding a capability, the checks.
 - [docs/MARKDOWN-STYLE.md](docs/MARKDOWN-STYLE.md): the format of every Markdown file.
-- [README.zh-CN.md](README.zh-CN.md), [docs/CONFIGURATION.zh-CN.md](docs/CONFIGURATION.zh-CN.md),
+- Simplified Chinese versions: [README.zh-CN.md](README.zh-CN.md),
+  [docs/CONFIGURATION.zh-CN.md](docs/CONFIGURATION.zh-CN.md),
   [docs/ARCHITECTURE.zh-CN.md](docs/ARCHITECTURE.zh-CN.md),
-  [docs/DIAGRAMS.zh-CN.md](docs/DIAGRAMS.zh-CN.md) and
-  [docs/CAPABILITY.zh-CN.md](docs/CAPABILITY.zh-CN.md): the Simplified Chinese versions of those
-  five pages.
+  [docs/DIAGRAMS.zh-CN.md](docs/DIAGRAMS.zh-CN.md),
+  [docs/CAPABILITY.zh-CN.md](docs/CAPABILITY.zh-CN.md) and
+  [docs/RELEASE-PROFILE.zh-CN.md](docs/RELEASE-PROFILE.zh-CN.md).
 - `CONTRIBUTING.md` (published with the source): setup and the rules a change follows.
 - [SECURITY.md](SECURITY.md): supported versions, how to report a vulnerability, the threat model.
 

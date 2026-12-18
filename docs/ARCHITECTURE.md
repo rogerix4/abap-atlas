@@ -76,8 +76,7 @@ request and is reported as it came.
 
 Some object types have no ADT resource: search helps, screens, CUA documents, SmartForm, Smart Style,
 transaction codes, enhancement spots and BAdI implementations. For those, the server installs one
-function group in `$TMP` and calls it over SOAP-RFC. The bridge is the fallback, never the first
-choice.
+function group in `$TMP` and calls it over SOAP-RFC.
 
 ### 4.1 Installation
 
@@ -127,9 +126,9 @@ Every tool and every action has exactly one record in the catalogue the native c
 `kind`, `group`, `summary` and `status`. The catalogue answers `adt_catalog_search`, and the core
 refuses a call that names a tool or action it does not carry.
 
-The catalogue and the listing are two different sets. `tools/list` carries the core set - the tools a
-session reaches for on nearly every call, `adt_help`, `adt_invoke` and `adt_catalog_search` among them -
-because a listed schema is paid for on every request; every other tool
+The catalogue and the listing are two different sets. `tools/list` carries the core set (the tools a
+session reaches for on nearly every call, `adt_help`, `adt_invoke` and `adt_catalog_search` among
+them) because a listed schema is paid for on every request; every other tool
 keeps its catalogue record, its restrictions and its validation, is documented on demand by
 `adt_help`, and is called through `adt_invoke`. A call that names a folded tool by its own name is
 refused with `E_UNKNOWN`, which names `adt_invoke` and the discovery calls.
@@ -164,7 +163,7 @@ Three prompts are built in: `adt_review`, `adt_implement_from_fs`, `adt_explain`
 | One call answers one task, not one endpoint | an orchestration tool fetches metadata, source, outline and state, then merges them into one answer |
 | Batch on the server where ADT has no batch endpoint | check and activate take an object array and submit each inside the call |
 | Answer only what was asked | `maxBytes`, `maxResults`, `offset`, `limit` |
-| Cache what cannot change between two calls | discovery 10 minutes, object metadata 60 seconds, source by conditional GET with the stored ETag |
+| Cache what cannot change between two calls | discovery 10 minutes; object metadata and source reads are not cached yet (`metadataTtlMs` and `sourceTtlMs` are accepted and reported, but this build takes no conditional source read) |
 | Never fetch one object twice in one answer | an in-flight GET is shared |
 | Protect the context | every answer is capped; fewer entries is preferred over truncated text |
 | Pace the system | one concurrency ceiling and one token bucket per system; a `429` pauses that system for its `Retry-After` |
@@ -190,13 +189,13 @@ session that issued it. A stateless fetch drops `sap-contextid`, so once a state
 a context, a token fetched statelessly belongs to a different session and 8.16 answers `403` with a CSRF
 failure on every write from a cold process. The preflight therefore sends the context.
 
-### 7.3 Conditional writes
+### 7.3 Writes and read-back
 
-`adt_object_write` accepts an expected ETag and sends `If-Match`; a `412` answers `E_STALE_WRITE` instead
-of overwriting a draft nobody read. A write replaces the inactive version, so the tag that matches is the
-inactive one. The refusal lists both versions so a caller can tell a concurrent edit from an unread
-draft. A successful write answers the tag the system now holds, so conditional writes chain without a
-read in between.
+`adt_object_write` locks the object, stores the source, releases the lock and reads the stored version
+back. The answer carries `verified`, `sha256Sent` and `sha256Read`; a mismatch carries
+`firstDivergence` rather than reporting success. Conditional writes (`If-Match` / `E_STALE_WRITE`) are
+not implemented in this build: a caller that must guard against a concurrent edit reads the object
+first and decides whether its version is the one to change, then writes and verifies the read-back.
 
 ### 7.4 Transport
 
@@ -224,7 +223,7 @@ server:
 | where the code is decided | codes |
 | --- | --- |
 | the call's own shape | `E_ARGUMENTS`, `E_INVALID_ARGUMENT`, `E_CONFIRMATION`, `E_UNKNOWN_SYSTEM`, `E_UNKNOWN` |
-| this deployment's policy | `E_POLICY`, `E_CAPABILITY_DISABLED`, `E_CAPABILITY_MISSING`, `E_MODE_FORBIDDEN`, `E_OBJECT_FORBIDDEN`, `E_PACKAGE_FORBIDDEN`, `E_NAMESPACE_FORBIDDEN`, `E_TRANSPORT_REQUIRED`, `E_LOCKED` |
+| this deployment's policy | `E_POLICY`, `E_CAPABILITY_DISABLED`, `E_CAPABILITY_MISSING`, `E_MODE_FORBIDDEN`, `E_OBJECT_FORBIDDEN`, `E_PACKAGE_FORBIDDEN`, `E_NAMESPACE_FORBIDDEN`, `E_TRANSPORT_REQUIRED`, `E_TRANSPORT_CONSENT`, `E_LOCKED` |
 | the ABAP system's answer | `E_SAP`, `E_REMOTE`, `E_AUTH`, `E_AUTH_NEEDED`, `E_AUTH_REJECTED`, `E_NOT_FOUND`, `E_NOT_ADVERTISED`, `E_SQL_REFUSED`, `E_SQL_UNSUPPORTED`, `E_PAYLOAD`, `E_BRIDGE`, `E_ACTIVATION`, `E_UNSUPPORTED`, `E_SESSION`, `E_CSRF`, `E_RATE_LIMITED` |
 | the outbound transport | `E_NETWORK`, `E_TIMEOUT` |
 | loading the configuration | `E_CONFIG`, `E_NOT_FOUND`, `E_POLICY`, `E_UNKNOWN_SYSTEM` |

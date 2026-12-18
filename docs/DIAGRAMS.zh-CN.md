@@ -15,11 +15,11 @@
 | 6 | 一次 bridge 调用在线上是什么样 | `ARCHITECTURE.zh-CN.md` 第 4.2 节 |
 | 7 | 策略逐层判定 | `ARCHITECTURE.zh-CN.md` 第 9 节 |
 | 8 | 会话、令牌与重试 | `ARCHITECTURE.zh-CN.md` 第 7.2 节 |
-| 9 | 草稿、它的 tag 与激活 | `ARCHITECTURE.zh-CN.md` 第 7.3 节 |
+| 9 | 草稿与激活 | `ARCHITECTURE.zh-CN.md` 第 7.3 节 |
 | 10 | 写入携带的请求 | `ARCHITECTURE.zh-CN.md` 第 7.4 节 |
 | 11 | 证明一次删除 | `ARCHITECTURE.zh-CN.md` 第 7.8 节 |
 | 12 | 一次写落在哪个请求里 | `ARCHITECTURE.zh-CN.md` 第 7.4 节 |
-| 13 | 对象身上的锁 | `ARCHITECTURE.zh-CN.md` 第 7.5 节 |
+| 13 | 对象身上的锁 | `ARCHITECTURE.zh-CN.md` 第 7.1 节 |
 | 14 | 随包发布的构建：只跑一个开发系统 | `RELEASE-PROFILE.zh-CN.md` 第 1 节 |
 
 ## 1. 分层与 import 方向
@@ -234,18 +234,16 @@ stateDiagram-v2
   Blocked --> Cold: adt_session_reset
 ```
 
-## 9. 草稿、它的 tag 与激活
+## 9. 草稿与激活
 
-调用方给出期望的 ETag 时，`adt_object_write` 发送 `If-Match`。写入替换的是未激活版本，所以匹配的是
-未激活版本上的 tag。`412` 回答 `E_STALE_WRITE` 并列出两个版本，而不是覆盖一个没人读过的草稿。
+`adt_object_write` 写入未激活草稿；激活是单独一次调用，以未激活清单确认结果。本构建未实现条件写入
+（`If-Match` / `E_STALE_WRITE`）：可能有并发修改时先读对象，再写入并核对回读结果。
 
 ```mermaid
 stateDiagram-v2
   [*] --> Active: 对象存在且已激活
   Active --> Draft: 写入源码
   Draft --> Active: 激活，并经未激活清单确认
-  Draft --> Stale: 用别的会话已替换的 tag 写入
-  Stale --> Draft: E_STALE_WRITE，读一个版本，重试
 ```
 
 ## 10. 写入携带的请求

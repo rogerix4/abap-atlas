@@ -68,7 +68,7 @@ ADT 够不到的一切都以 ABAP 形式运行在一个函数组里，经一个 
 ## 4. Bridge
 
 有一类对象 ADT 没有资源：搜索帮助、屏幕、CUA 文档、SmartForm、Smart Style、事务码、增强点与 BAdI
-实现。对这些对象，服务器在 `$TMP` 里装一个函数组，经 SOAP-RFC 调用。bridge 是兜底，不是首选。
+实现。对这些对象，服务器在 `$TMP` 里装一个函数组，经 SOAP-RFC 调用。
 
 ### 4.1 安装
 
@@ -88,8 +88,8 @@ ADT 够不到的一切都以 ABAP 形式运行在一个函数组里，经一个 
 
 ### 4.3 ABAP 语法下限
 
-桥代码会被复制进客户系统，所以必须能被 ADT 支持的最老内核（ABAP 7.31）接受。私有 core 工作区里的
-语法门禁拒绝更新的语法（`VALUE`/`CONV`/`COND`、内联声明、`lines( )`、`strlen( )`、字符串模板、`&&`、
+桥代码会被复制进客户系统，所以必须能被 ADT 支持的最老内核（ABAP 7.31）接受。打包构建里的语法门禁
+拒绝更新的语法（`VALUE`/`CONV`/`COND`、内联声明、`lines( )`、`strlen( )`、字符串模板、`&&`、
 `WITH EMPTY KEY`），并给出应改用的语句。
 
 ### 4.4 修复
@@ -146,7 +146,7 @@ scheme 是 `adt-atlas` 而不是 `adt`：SAP 自己的 ADT 服务器用 `adt://`
 | 一次调用回答一个任务，而不是一个端点 | 编排工具取回元数据、源码、大纲与状态，再合并成一次应答 |
 | ADT 没有批量端点时在服务器端批量 | 检查与激活接受对象数组，在调用内部逐个提交 |
 | 只回答被问到的内容 | `maxBytes`、`maxResults`、`offset`、`limit` |
-| 缓存两次调用之间不可能变的东西 | discovery 10 分钟，对象元数据 60 秒，源码按存储的 ETag 做条件 GET |
+| 缓存两次调用之间不可能变的东西 | discovery 10 分钟；对象元数据与源码读取目前不缓存（`metadataTtlMs` 与 `sourceTtlMs` 被接受并由 `adt_system_info` 报告，但本构建还不做条件源码读取） |
 | 一次应答里不取同一个对象两次 | 正在进行的 GET 会被复用 |
 | 保护上下文 | 每次应答有上限；宁可少给条目，也不给被截断的文本 |
 | 控制节奏 | 每个系统一个并发上限与一个令牌桶；`429` 按 `Retry-After` 暂停该系统 |
@@ -169,12 +169,11 @@ scheme 是 `adt-atlas` 而不是 `adt`：SAP 自己的 ADT 服务器用 `adt://`
 `sap-contextid`，因此一旦有状态读取建立了上下文，无状态取到的令牌就属于另一个会话，8.16 会对冷进程
 的每次写入回答 `403` 与 CSRF 校验失败。因此预检会发送上下文。
 
-### 7.3 条件写入
+### 7.3 写入与回读
 
-`adt_object_write` 接受期望的 ETag 并发送 `If-Match`；`412` 回答 `E_STALE_WRITE`，而不是覆盖一份没人
-读过的草稿。写入替换的是未激活版本，因此匹配的标签是未激活版本的标签。拒绝信息会列出两个版本，
-调用方因此能区分并发编辑与未读草稿。成功的写入返回系统当前持有的标签，因此条件写入可以连续链式
-执行，中间不需要读取。
+`adt_object_write` 加锁、写入源码、释放锁，再回读存储的版本。答复带 `verified`、`sha256Sent` 与
+`sha256Read`；不一致时带 `firstDivergence`，而不是报告成功。本构建未实现条件写入（`If-Match` /
+`E_STALE_WRITE`）：需要防范并发修改的调用方先读对象、确认版本，再写入并核对回读结果。
 
 ### 7.4 传输
 
@@ -199,7 +198,7 @@ scheme 是 `adt-atlas` 而不是 `adt`：SAP 自己的 ADT 服务器用 `adt://`
 | 码在哪里定 | 码 |
 | --- | --- |
 | 调用自身的形状 | `E_ARGUMENTS`、`E_INVALID_ARGUMENT`、`E_CONFIRMATION`、`E_UNKNOWN_SYSTEM`、`E_UNKNOWN` |
-| 本次部署的策略 | `E_POLICY`、`E_CAPABILITY_DISABLED`、`E_CAPABILITY_MISSING`、`E_MODE_FORBIDDEN`、`E_OBJECT_FORBIDDEN`、`E_PACKAGE_FORBIDDEN`、`E_NAMESPACE_FORBIDDEN`、`E_TRANSPORT_REQUIRED`、`E_LOCKED` |
+| 本次部署的策略 | `E_POLICY`、`E_CAPABILITY_DISABLED`、`E_CAPABILITY_MISSING`、`E_MODE_FORBIDDEN`、`E_OBJECT_FORBIDDEN`、`E_PACKAGE_FORBIDDEN`、`E_NAMESPACE_FORBIDDEN`、`E_TRANSPORT_REQUIRED`、`E_TRANSPORT_CONSENT`、`E_LOCKED` |
 | ABAP 系统的答复 | `E_SAP`、`E_REMOTE`、`E_AUTH`、`E_AUTH_NEEDED`、`E_AUTH_REJECTED`、`E_NOT_FOUND`、`E_NOT_ADVERTISED`、`E_SQL_REFUSED`、`E_SQL_UNSUPPORTED`、`E_PAYLOAD`、`E_BRIDGE`、`E_ACTIVATION`、`E_UNSUPPORTED`、`E_SESSION`、`E_CSRF`、`E_RATE_LIMITED` |
 | 出站传输 | `E_NETWORK`、`E_TIMEOUT` |
 | 加载配置 | `E_CONFIG`、`E_NOT_FOUND`、`E_POLICY`、`E_UNKNOWN_SYSTEM` |
@@ -218,7 +217,7 @@ scheme 是 `adt-atlas` 而不是 `adt`：SAP 自己的 ADT 服务器用 `adt://`
 
 `adt_http_log` 返回本服务器最近的交换：方法、脱敏后的路径与查询、状态、耗时、媒体类型与脱敏正文。
 它是服务器自己的请求日志，不是 ABAP 运行时跟踪。日志从不保存 header。正文按媒体类型解析（XML 给树、
-JSON 给对象），只保留前 512 个字符，可解析的片段会注明 被截断；解析不了的给文本片段。日志在内存中，只保留
+JSON 给对象），只保留前 512 个字符，可解析的片段会注明已截断；解析不了的给文本片段。日志在内存中，只保留
 最近 5000 条（`http.traceSize`），进程启动时为空；`ring` 报告当前持有量与为空的原因。
 
 `doctor` 打印配置路径、每个系统生效的策略、台账与备份根目录以及连通性摘要，然后释放本进程持有的锁。
