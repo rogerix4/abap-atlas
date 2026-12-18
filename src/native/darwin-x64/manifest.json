@@ -2,14 +2,14 @@
   "schema": 1,
   "platform": "darwin-x64",
   "version": "1.0.0",
-  "builtAt": "2026-12-17T15:28:33.510+00:00",
+  "builtAt": "2026-12-18T08:37:20.762+00:00",
   "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
   "target": "x86_64-apple-darwin",
   "files": [
     {
       "name": "atlas-server.single",
-      "bytes": 8346480,
-      "sha256": "703adcb191c758b4dc802efa0d96fe1df379d83a80faf3a756cddba562cf1a76"
+      "bytes": 8346536,
+      "sha256": "ef5ad5fe78fe6209c179d737e6fb4a5acea3496892df066074ee988c645e028d"
     }
   ]
 }

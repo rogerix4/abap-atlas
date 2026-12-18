@@ -174,7 +174,8 @@ any HTML block:
 
 ## 7. Gate
 
-`npm run md` rejects: a level-2 heading without `## N.`, a level-3 heading without `### N.M`, an em
-dash in prose, a code fence without a language, a skipped heading level, a local absolute path, a
-broken relative link, and a status symbol instead of a word. A table whose separator disagrees with
-its header is rejected as well.
+`npm run md` rejects: a level-2 heading without `## N.` and a level-3 heading without `### N.M` (in
+`README.md`, `CONTRIBUTING.md`, `SECURITY.md` and `docs/`), a heading that ends with punctuation, a
+file without exactly one level-1 heading, a skipped heading level, an em dash in prose, a code fence
+without a language, a local absolute path, a broken relative link, a status symbol instead of a word,
+a privacy token and a table whose separator disagrees with its header.

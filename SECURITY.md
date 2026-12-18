@@ -105,7 +105,7 @@ to change it.
 1. Use a dedicated SAP user with the least authorization that does the job. Never `SAP_ALL`, never a
    personal dialog account.
 2. Start on a development client that allows `$TMP` only, and enable `Z*` packages once the workflow
-   is trusted - not before.
+   is trusted, not before.
 3. For a production client, switch every capability off and remove the write tools with the
    deployment-level `exclude` list. A read-only consumer needs no write capability at all.
 4. Keep the HTTP transport on `127.0.0.1`, or terminate TLS in an authenticating proxy. An HTTP

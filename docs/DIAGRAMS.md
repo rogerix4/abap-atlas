@@ -17,11 +17,11 @@ preview.
 | 6 | One bridge call on the wire | `ARCHITECTURE.md` section 4.2 |
 | 7 | Policy evaluation, layer by layer | `ARCHITECTURE.md` section 9 |
 | 8 | The session, its token and its retries | `ARCHITECTURE.md` section 7.2 |
-| 9 | A draft, its tag and the activation | `ARCHITECTURE.md` section 7.3 |
+| 9 | A draft and the activation | `ARCHITECTURE.md` section 7.3 |
 | 10 | The request a write carries | `ARCHITECTURE.md` section 7.4 |
 | 11 | Proving a delete | `ARCHITECTURE.md` section 7.8 |
 | 12 | The request a write is booked into | `ARCHITECTURE.md` section 7.4 |
-| 13 | The lock an object keeps | `ARCHITECTURE.md` section 7.5 |
+| 13 | The lock an object keeps | `ARCHITECTURE.md` section 7.1 |
 | 14 | The shipped build: one development system | `RELEASE-PROFILE.md` section 1 |
 
 ## 1. Layers and the import direction
@@ -241,19 +241,18 @@ stateDiagram-v2
   Blocked --> Cold: adt_session_reset
 ```
 
-## 9. A draft, its tag and the activation
+## 9. A draft and the activation
 
-`adt_object_write` sends `If-Match` when the caller supplies an expected ETag. A write replaces the
-inactive version, so the tag that matches is the inactive one. A `412` answers `E_STALE_WRITE` with
-both versions instead of overwriting a draft nobody read.
+`adt_object_write` stores an inactive draft; activation is a separate call, and the inactive list
+confirms the result. This build does not implement conditional writes (`If-Match` /
+`E_STALE_WRITE`): read the object first when a concurrent edit is possible, then write and check the
+read-back.
 
 ```mermaid
 stateDiagram-v2
   [*] --> Active: the object exists and is active
   Active --> Draft: write source
   Draft --> Active: activate, confirmed by the inactive list
-  Draft --> Stale: a write with a tag another session replaced
-  Stale --> Draft: E_STALE_WRITE, read one version, retry
 ```
 
 ## 10. The request a write carries
@@ -390,19 +389,19 @@ stateDiagram-v2
 ## 14. The shipped build: development systems only
 
 The build the package carries is the restricted one: development systems only, and a shorter
-catalogue. That is a release decision, not the limit of what this code can do - the full build of
-the same source carries neither restriction and is simply not published (see
+catalogue. That is a release decision, not the limit of what this code can do. The full build of the
+same source carries neither restriction and is simply not published (see
 [RELEASE-PROFILE.md](RELEASE-PROFILE.md)).
 
 The package carries a native server that narrows the run at load time, before a credential is
-resolved. Every entry `startSystems` names is started - any number of development entries - and the
+resolved. Every entry `startSystems` names starts (any number of development entries), and the
 entries outside the list are dropped: their credentials are never read, no session is opened for
 them, and no tool can address them. With `[]` every configured entry is considered and only the
 non-development ones are dropped; a list that names one is refused at start-up. A restricted
 capability is absent from the catalogue, so neither `tools/list` nor `adt_help` answers it, and a
-call that reaches one anyway - by object type, class category or ADT collection - is refused by the
-same server before the request is sent. The
-TypeScript entry has no part in this and no switch for it.
+call that reaches one anyway (by object type, class category or ADT collection) is refused by the
+same server before the request is sent. The TypeScript entry has no part in this and no switch for
+it.
 
 ```mermaid
 flowchart TD

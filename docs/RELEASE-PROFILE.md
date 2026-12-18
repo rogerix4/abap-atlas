@@ -10,10 +10,9 @@ rather than failing at start-up. No source ships with the package.
 
 ## 1. Development systems only
 
-What ships is the restricted build, and that is a release decision rather than the limit of what the
-code can do: the full build of the same source starts every system `startSystems` names, in any mode,
-and serves the whole catalogue - it is simply not published. What follows describes the published
-build.
+What ships is the restricted build. That is a release decision, not the limit of what the code can
+do: the full build of the same source starts every system `startSystems` names, in any mode, and
+serves the whole catalogue; it is not published. What follows describes the published build.
 
 `startSystems` names the systems that run, and any number of them may run. With `[]` (every
 configured system) the non-development entries are dropped at start-up; a list that names one is
@@ -22,13 +21,13 @@ refused before a credential is resolved. Either way no tool can address a system
 Every started entry must be a development client: `mode: "dev"`.
 
 QAS and PRD clients are outside this release: the restricted build does not connect them by design,
-and the full build does. The mode is a declaration, not a proof - the real boundary is the SAP user's
+and the full build does. The mode is a declaration, not a proof: the real boundary is the SAP user's
 authorisations, so use a technical user with none outside the development client.
 
 ## 2. Restricted capabilities
 
 The chapters below are not offered, for risk control: their effect reaches beyond the object being
-changed, or the work is not something a trial build should start. The chapter numbers are the ones
+changed, or the work is not something the trial build starts. The chapter numbers are the ones
 `CAPABILITY.md` uses; chapter 6 appears twice because its data model (6.1-6.2) and its services
 (6.3-6.7) are closed by different switches.
 
@@ -51,16 +50,16 @@ SE09/SE10, packages in SE21/SE80, enhancements in SE18/SE19/SE24, GUI statuses i
 SMARTFORMS, transaction codes in SE93 and SMW0 MIME objects in SMW0.
 
 The closed chapters are absent from the catalogue, so they never appear in `tools/list` and
-`adt_help` does not answer them; a call that names one is refused before anything is sent - by tool
+`adt_help` does not answer them; a call that names one is refused before anything is sent: by tool
 name, by the object type (`DDLS`, `DCLS`, `DEVC`, `CUAD`, `SSFO`, `SSST`, `TRAN`, `DDLX`, `SRVD`,
 `BDEF`, `DDLA`, `SRVB`, `ENHS`, `ENHO`) or by the ADT collection the request would enter. So the
-catalogue the server serves - `tools/list` plus what `adt_help` answers - is the complete statement of
+catalogue the server serves (`tools/list` plus what `adt_help` answers) is the complete statement of
 what this release can do. The restrictions are compiled into the server the package carries: no
 argument, environment variable or configuration key widens them.
 
 ## 3. Credentials
 
-`auth` says **how** a system signs in - `{ "type": "basic" }` - and nothing else. The user, the
+`auth` says **how** a system signs in (`{ "type": "basic" }`) and nothing else. The user, the
 password and, on an OAuth2 system, the client pair are asked for once by the sign-in form
 (`adt_auth_login`) and kept in this machine's credential store, one entry per person and client.
 

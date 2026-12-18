@@ -21,13 +21,17 @@
 
 > [!IMPORTANT]
 > **公开发布的是受限版本：只启动开发系统，工具面也收窄。**
+>
 > 安装包为 Windows、macOS、Linux 各带一份 server，启动时拉起与当前平台匹配的那一份，工具全部由
-> 它提供，不需要额外配置。发布出去的只是受限版本：这是发布决定，不是能力上限：同一套代码的完整构建
-> 能启动任意模式的系统、也带着完整的工具面，只是不对外发布。受限版本启动 `startSystems` 列出的系统
-> （可以多个），每个启动的条目都必须是 `mode: "dev"`；`startSystems` 为 `[]` 时启动全部已配置系统，QAS 与
-> PRD 条目在启动时被丢弃，列表里点名这类条目则直接拒绝。这是数据安全上的取舍（见第 5 节），不是做不到。
-> 未启动的系统不会被加载、连接或列出。工具面同样按发布决定裁剪：`tools/list` 只带核心工具集，其余工具经
-> `adt_help` 查参数、`adt_invoke` 调用，完整说明由二者按需给出；哪些章节不提供、为什么，以及完整构建会做什么，见
+> 它提供，没有配置能改选。公开发布的只有受限版本；同一套代码的完整构建能启动任意模式的系统、
+> 也带完整的工具面，只是不对外发布。
+>
+> 受限版本启动 `startSystems` 列出的系统，每个都是 `mode: "dev"`。`startSystems` 为 `[]` 时启动全部
+> 已配置的开发条目，QAS 与 PRD 条目在启动时被丢弃；列表里点名这类条目则直接拒绝。这是数据安全上的
+> 取舍（见第 5 节），不是做不到。未启动的系统不会被加载、连接或列出。
+>
+> 工具面同样按发布决定裁剪：`tools/list` 只带这一版提供的核心集，其余工具经 `adt_help` 查参数、
+> `adt_invoke` 调用，schema 是按需给出的答案，不再每次请求都付一遍。哪些章节不提供、为什么，见
 > [docs/RELEASE-PROFILE.zh-CN.md](docs/RELEASE-PROFILE.zh-CN.md)。
 
 > [!IMPORTANT]
@@ -112,12 +116,11 @@ checkout 里用 `npm pack` 自己打一个，再用 `npm install -g ./abap-atlas
 cp abap-atlas.config.example.jsonc abap-atlas.config.jsonc
 ```
 
-服务启动 `startSystems` 列出的系统（可以多个），`startSystems` 为 `[]` 时启动全部已配置系统。公开发布的受限版本
-只接受开发客户端（`"mode": "dev"`），完整构建不限模式。列表未命名的系统不会被加载、连接或列出。每个启动的条目都
-需要 `endpoint.url`、`endpoint.client`、`endpoint.language`、`auth` 与 `"mode": "dev"`。`auth` 只说这个系统怎么登录
-（`{ "type": "basic" }`），别的都不写：用户名与密码由一次性的登录表单（`adt_auth_login`）问一次，存在这台机器的
-凭据存储里。没有浏览器的机器可以用终端写同一条记录：`abap-atlas secret set <系统> <用户名>`，secret 从 stdin
-进。该文件写有真实主机名，因此已被 gitignore。每个键的说明在
+每个启动的条目需要 `endpoint.url`、`endpoint.client` 与 `"mode": "dev"`。`endpoint.language` 可省略：
+省略时不发 `sap-language`，会话按登录用户自己的语言运行。`auth` 只说这个系统怎么登录，缺省是
+`{ "type": "basic" }`，别的都不写：用户名与密码由一次性的登录表单（`adt_auth_login`）问一次，存在
+这台机器的凭据存储里。没有浏览器的机器可以用终端写同一条记录：`abap-atlas secret set <系统> <用户名>`，
+secret 从 stdin 进。该文件写有真实主机名，因此已被 gitignore。每个键的说明在
 [docs/CONFIGURATION.zh-CN.md](docs/CONFIGURATION.zh-CN.md)。
 
 ### 2.3 验证
@@ -183,8 +186,8 @@ claude mcp add abap-atlas -- abap-atlas --config <absolute path>/abap-atlas.conf
 凭据不是客户端的环境变量：服务从这台机器的凭据存储里读，或者从配置里给该系统写的 `env:`/`file:` 引用里读，
 所以不会有 secret 写进客户端的配置。
 
-`--system <id>` 设定主系统并在启动时校验。每个访问系统的工具都要求显式给 `system`：没有工具替
-调用方挑系统，所以一次删除或一次激活，针对的总是调用方点名的那个系统。
+`--system <id>` 把该系统设为进程的主系统：它成为 `startSystems` 的唯一一项，并在启动时校验。调用
+省略 `system` 时地址就是主系统（`startSystems` 的第一项）；没有任何工具（包括 `adt_object_delete`）要求必须显式给 `system`。
 
 ## 3. 能做什么
 
@@ -221,7 +224,7 @@ action 留在原名下，把写和删放在 `<tool>_write` / `<tool>_delete`。�
 | --- | --- |
 | 交互式调试器 | 它是有状态会话，工具调用留不住；在共用的客户端上设断点会停住别人的工作 |
 | 执行任意 ABAP | ABAP 没有沙箱，包白名单约束不了代码在运行期做什么 |
-| 应用 ATC 快速修正 | 提案在 Eclipse 工作区的重构里算出来，无头服务器没有这样的工作区 |
+| 应用 ATC 快速修正 | `adt_atc` 只返回候选的 deltas，不写回任何对象；套用由编辑器完成 |
 | 写消息长文本 | 长文本资源是只读的；写它等于往经典表里插一条未经校验的记录 |
 | 启动后台作业 | 作业调度属于系统自己的管理界面 |
 | 编辑 dynpro、Web Dynpro、BSP 或自由式 UI5 | 这些不是 ADT 资源；SmartForm 工具搬运整份 XML 文档，不改布局 |
@@ -289,6 +292,7 @@ npm run doctor     # 连每个已配置的系统并打印其策略
 - [docs/ARCHITECTURE.zh-CN.md](docs/ARCHITECTURE.zh-CN.md)：模块、不变量、bridge 协议与存储路径。
 - [docs/DIAGRAMS.zh-CN.md](docs/DIAGRAMS.zh-CN.md)：分层、写入流程、路由、bridge 与其他流程的图。
 - [docs/CAPABILITY.zh-CN.md](docs/CAPABILITY.zh-CN.md)：能力矩阵，逐个工具、逐个版本。
+- [docs/RELEASE-PROFILE.zh-CN.md](docs/RELEASE-PROFILE.zh-CN.md)：公开发布版启动什么、不提供哪些章节。
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)：目录结构、新增能力、检查项。
 - [docs/MARKDOWN-STYLE.md](docs/MARKDOWN-STYLE.md)：每个 Markdown 文件的格式。
 - `CONTRIBUTING.md`（随源码一并公开）：环境搭建与一次改动遵循的规则。

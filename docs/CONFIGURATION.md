@@ -29,14 +29,14 @@ removed by the merge or by the mode.
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `startSystems` | string[] | `[]` (every system) | Ids of the systems this process **starts**, in order; the first one is the primary system a call that omits `system` addresses, and `[]` starts every configured system. Every entry is a `systems[].id`; `adt_object_delete` always requires `system` |
+| `startSystems` | string[] | `[]` (every system) | Ids of the systems this process **starts**, in order; the first one is the primary system a call that omits `system` addresses, and `[]` starts every configured system. Every entry is a `systems[].id`; no tool, including `adt_object_delete`, requires `system` explicitly |
 | `systems` | array | required | One entry per SAP client |
 | `policy` | object | see below | Defaults every system inherits |
 | `http` | object | see below | Transport timeouts and concurrency |
 | `server` | object | stdio, loopback, no inbound auth | Transport, listener and inbound authentication |
 | `store` | object | platform data directory | Where the per-system journal and delete backups live: `root` names the base directory |
 | `exclude` | string[] | `[]` | Tools this deployment does not provide: a match is never registered and never appears in `tools/list` |
-| `cache` | object | see below | Lifetime of the source, metadata and discovery caches |
+| `cache` | object | see below | Lifetime of the discovery cache (the metadata and source TTL keys are accepted for compatibility) |
 | `wire` | object | the live system | Where the bytes of an exchange come from: `replay` answers every request from a directory and opens no socket, `record` writes every exchange into one. Both are for offline work; `--record` and `--replay` on the command line override the block |
 
 Unknown keys are ignored rather than rejected, so an upgraded deployment does not fail to start on a
@@ -70,7 +70,7 @@ An unknown `mode` is treated as `prd`, so a typo can only make a system stricter
 The build the package carries starts **development entries only**: when `startSystems` is `[]` the
 quality and production entries stay declared but are not started, and a list that names one is
 refused at start-up. That is a release decision, not the limit of what this code can do: the full
-build starts every entry the list names, in any mode, and may run several systems at once - it is
+build starts every entry the list names, in any mode, and may run several systems at once; it is
 simply not published. See
 [RELEASE-PROFILE.md](RELEASE-PROFILE.md) section 1.
 
@@ -183,7 +183,7 @@ The vocabulary, by group:
 Two more rules apply above the list. A statement must be single, and it must start with a read (`SELECT`
 or `WITH`) or with a verb this system enables; anything else is refused even when it uses no forbidden
 word. A `;` **at the end** is not a second statement: it is removed before the check, together with the
-statement's own `INTO` target and an `UP TO n ROWS`, because the preview supplies those itself - see
+statement's own `INTO` target and an `UP TO n ROWS`, because the preview supplies those itself; see
 `CAPABILITY.md` chapter 14.
 
 Policy decides what may be attempted; the release decides what it can answer. The freestyle preview
@@ -298,7 +298,7 @@ by reading the stamp out of the file name: one directory scan, no recursion.
 ## 8. Credentials
 
 The configuration names a **kind**, never a credential: a credential key in the file is refused at
-load, and the refusal points at the sign-in form. That is deliberate - a file copied between machines
+load, and the refusal points at the sign-in form. That is deliberate: a file copied between machines
 carries no hint of who signs in or where the entry lives.
 
 | `auth.type` | What is asked for, once | Where it goes |
@@ -307,7 +307,7 @@ carries no hint of who signs in or where the entry lives.
 | `oauth2` | the OAuth client id and secret, and the SAP user SAP still signs in | the same record, both pairs |
 | `bearer` | nothing from this server: the caller's own token is forwarded (HTTP listener only) | nowhere |
 
-The record is named `<SID>_<CLIENT>_<USER>` - `S4D_100_DEVELOPER` - so one entry identifies the system,
+The record is named `<SID>_<CLIENT>_<USER>` (`S4D_100_DEVELOPER`), so one entry identifies the system,
 the client and the person. Two users on one client are two entries; signing in again under another
 name **replaces** the entry this system used before, and the old record is deleted rather than left
 behind. Which name belongs to which system is kept on the machine that wrote it, one small file per
@@ -335,8 +335,8 @@ adt_auth_login { "system": "s4-dev" }
 **The check comes before the call.** A tool that reaches a system first asks the store whether it
 holds a usable record, and only then sends anything: a call made before the first sign-in would
 otherwise cost a round trip, answer `401`, and leave the next call to open a second form behind it.
-With no record the call opens **one** form and waits for it - for as long as that form is open, five
-minutes by default - so the answer is the call that was asked for, and every call that arrives
+With no record the call opens **one** form and waits for it (for as long as that form is open, five
+minutes by default), so the answer is the call that was asked for, and every call that arrives
 meanwhile reuses that same form instead of opening another tab. The page records what the person did
 and the waiting call answers with it: a submitted form lets the call run, **Cancel** ends it at once
 with `E_AUTH ... cancelled, so nothing was sent`, a store that refuses is reported the same way, and a
@@ -347,7 +347,7 @@ way to ask for a form, and it is never gated by this. A signed `/auth/<token>` U
 `content[].text`; the full address stays in the structured answer for the browser path. In an
 unattended host the URL is not a usable path: write the credential with `abap-atlas secret set`.
 
-An unattended host - a container, a CI job - has no browser, so the same entry can be written from a
+An unattended host (a container, a CI job) has no browser, so the same entry can be written from a
 terminal. `set` reads the secret from stdin and refuses a terminal; `check` reports whether it
 resolves and which store answered, without printing it:
 
@@ -361,7 +361,7 @@ abap-atlas secret delete s4-dev
 
 When SAP stops accepting an entry the answer is `401` with `E_AUTH`, and the record is **deleted** at
 that moment: the next call asks for the credential again instead of failing the same way forever. A
-`403` keeps the record - SAP signed the user in and refused the operation, which is not a reason to
+`403` keeps the record: SAP signed the user in and refused the operation, which is not a reason to
 throw the password away.
 
 `server.auth.apiKey` is a different thing and stays a reference: it is this server's own inbound key,
@@ -586,12 +586,12 @@ pause. An idempotent read is then replayed once after that wait, and a write is 
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `discoveryTtlMs` | 600000 | How long the capability map from `/sap/bc/adt/discovery` is reused |
-| `metadataTtlMs` | 60000 | How long an object document is reused for existence, package and owner |
-| `sourceTtlMs` | 15000 | How long a stored ETag is reused for a conditional source read (`If-None-Match`) |
+| `metadataTtlMs` | 60000 | Accepted and reported by `adt_system_info`; object metadata caching is not implemented in this build yet |
+| `sourceTtlMs` | 15000 | Accepted and reported by `adt_system_info`; conditional source reads are not implemented in this build yet |
 
-Only the ETag is cached, never the source: a re-read revalidates against the system and a changed
-object always answers new content. A write or an activation invalidates both the active and the
-inactive entry.
+Only the discovery map is cached in this build (`discoveryTtlMs`). Object metadata and source reads
+are sent to the system each time; `metadataTtlMs` and `sourceTtlMs` are accepted for configuration
+compatibility and shown by `adt_system_info`, but do not enable a cache here.
 
 ## 13. `bridge`
 
@@ -662,7 +662,7 @@ widens that.
 | `E_LOCKED` | another session holds the object lock and the answer names the holder. `adt_lock action=probe` asks again; `action=gc_run` releases the locks this process holds |
 | `E_TRANSPORT_REQUIRED` | the package records changes and no request was given; the answer lists the requests the package offers |
 | `E_TRANSPORT_LOCKED` | the object is already recorded in an open request, and the organiser accepts it only there; the answer names that request |
-| `E_STALE_WRITE` | the `If-Match` tag no longer matches the inactive version: read the object, then write again |
+| `E_TRANSPORT_CONSENT` | the request belongs to another user; ask its owner and pass `confirmForeignRequest: true`, or use a request of your own |
 | `E_VERIFY_MISMATCH` | the read-back differed from what was written, so nothing is reported as done |
 | `E_ACTIVATION_FAILED` | the object stayed in the inactive list with errors; the answer lists what the activator reported |
 | `E_SESSION_EXPIRED` | three consecutive `401` answers blocked the system; run `adt_session_reset` |

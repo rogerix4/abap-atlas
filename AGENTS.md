@@ -79,12 +79,13 @@ language; `docs/ARCHITECTURE.md` 7.6 lists the families.
 | code | what it is | what to do |
 | --- | --- | --- |
 | `E_ARGUMENTS`, `E_INVALID_ARGUMENT` | the call's own shape | `details.expected` names the argument, its declared type, the `enum` when it is short and, for a closed schema, the keys that action takes |
-| `E_UNKNOWN`, `E_UNKNOWN_SYSTEM`, `E_NOT_ADVERTISED` | not this build, not this configuration, not this release | read `nextAction`; `adt_system_capabilities` and `adt_navigate action=object_types_list` answer what exists |
-| `E_POLICY`, `E_OBJECT_FORBIDDEN`, `E_PACKAGE_FORBIDDEN`, `E_MODE_FORBIDDEN`, `E_CAPABILITY_DISABLED`, `E_TRANSPORT_REQUIRED`, `E_CONFIRMATION`, `E_LOCKED` | this deployment's rules, decided before anything was sent | `details.gate` names the key, `adt_system_list` prints the policy; pick a name, package or system that fits, or ask a person to widen it |
+| `E_UNKNOWN`, `E_UNKNOWN_SYSTEM`, `E_NOT_ADVERTISED`, `E_CAPABILITY_MISSING` | not this build, not this configuration, not this release | read `nextAction`; `adt_system_capabilities` and `adt_navigate action=object_types_list` answer what exists |
+| `E_POLICY`, `E_OBJECT_FORBIDDEN`, `E_PACKAGE_FORBIDDEN`, `E_NAMESPACE_FORBIDDEN`, `E_MODE_FORBIDDEN`, `E_CAPABILITY_DISABLED`, `E_TRANSPORT_REQUIRED`, `E_CONFIRMATION`, `E_LOCKED` | this deployment's rules, decided before anything was sent | `details.gate` names the key, `adt_system_list` prints the policy; pick a name, package or system that fits, or ask a person to widen it |
 | `E_NOT_FOUND` | the name is not what the system holds | check the name and the type; a `list` action on the same family answers what exists |
 | `E_AUTH`, `E_AUTH_NEEDED`, `E_AUTH_REJECTED` | the credential or the sign-in | `adt_auth_login` runs the one-time form; nothing else is retried blindly |
 | `E_SESSION`, `E_CSRF`, `E_RATE_LIMITED`, `E_TIMEOUT`, `E_NETWORK`, `E_REMOTE`, `E_SAP`, `E_BRIDGE` | the conversation with the system | read the message and `nextAction`; a read is replayed once automatically, a write is not |
 | `E_SQL_REFUSED`, `E_SQL_UNSUPPORTED` | the statement | fix it as the message says; this preview runs one read-only line of at most 255 characters |
+| `E_TRANSPORT_CONSENT` | the request belongs to another person | pass `confirmForeignRequest: true` only after its owner agrees |
 | `E_TOOL_ERROR` | a refusal this build has not typed yet | quote the message; do not guess a cause |
 
 Nothing is sent for a refused call unless the message says something was: an argument, policy,
@@ -144,6 +145,6 @@ Development conventions, the module layout and the rules for adding a tool live 
 | `docs/RELEASE-PROFILE.md` | what the shipped build offers and what it leaves out |
 | `docs/DEVELOPMENT.md` | layout, adding a capability, the checks |
 | `docs/MARKDOWN-STYLE.md` | the format of every Markdown file |
-| `README.zh-CN.md`, `docs/*.zh-CN.md` | the Simplified Chinese versions of the README, the configuration reference, the architecture page and the diagrams |
+| `README.zh-CN.md`, `docs/*.zh-CN.md` | the Simplified Chinese versions of the README, the configuration reference, the architecture page, the diagrams, the capability matrix and the release profile |
 | `CONTRIBUTING.md` | how to send a change |
 | `SECURITY.md` | supported versions, reporting, threat model |
