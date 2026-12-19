@@ -233,12 +233,12 @@ closes are refused as a whole, by tool name and by object type.
 | System facts | `adt_system_facts` - release, components, clients, users, servers, package settings, reentrancy ticket |
 | Quality | `adt_atc`, `adt_quality`, `adt_format` - ATC findings with position, priority and quickfix class; `unit_run` answers assertion text and source line |
 | Data | `adt_data_preview`, `adt_data_sql` - the first rows of a table or view; one read-only `SELECT` |
-| Diagnostics | `adt_dump`, `adt_application_log`, `adt_trace`, `adt_crosstrace`, `adt_sql_monitor`, `adt_logpoint` |
+| Diagnostics | `adt_dump`, `adt_application_log`, `adt_trace`, `adt_logpoint` |
 | Screens and transactions | `adt_screen`, `adt_gui_status`, `adt_gui_title`, `adt_transaction` - dynpro, CUA status and title, transaction codes |
 | Dictionary and CDS | `adt_ddic`, `adt_cds`, `adt_bopf` |
 | ABAP Cloud | `adt_cloud` - a readiness verdict with a reason per check, and an object's API release contract |
 | SmartForms | `adt_smartform` - print function module, form and style Form Builder XML, save and activate under `$TMP` |
-| Everything else | `adt_call`, `adt_repository`, `adt_any_object`, `adt_validate_name`, `adt_catalog_search` |
+| Everything else | `adt_call`, `adt_repository`, `adt_any_object`, `adt_catalog_search` |
 
 Which action belongs to which tool is answered at run time by `adt_catalog_search`; the catalogue the
 server publishes is the authority.

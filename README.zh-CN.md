@@ -209,12 +209,12 @@ action 留在原名下，把写和删放在 `<tool>_write` / `<tool>_delete`。�
 | 系统事实 | `adt_system_facts` - 版本、组件、客户端、用户、服务器、包设置、重入票据 |
 | 质量 | `adt_atc`、`adt_quality`、`adt_format` - ATC 发现项带位置、优先级与快速修正类别；`unit_run` 给断言文本与源码行 |
 | 数据 | `adt_data_preview`、`adt_data_sql` - 表或视图的前几行；一条只读 `SELECT` |
-| 诊断 | `adt_dump`、`adt_application_log`、`adt_trace`、`adt_crosstrace`、`adt_sql_monitor`、`adt_logpoint` |
+| 诊断 | `adt_dump`、`adt_application_log`、`adt_trace`、`adt_logpoint` |
 | 屏幕与事务码 | `adt_screen`、`adt_gui_status`、`adt_gui_title`、`adt_transaction` - dynpro、CUA 状态与标题、事务码 |
 | 字典与 CDS | `adt_ddic`、`adt_cds`、`adt_bopf` |
 | ABAP Cloud | `adt_cloud` - 就绪性判定与逐项原因，以及对象的 API 发布契约 |
 | SmartForms | `adt_smartform` - 打印函数模块、表单与样式的 Form Builder XML，在 `$TMP` 里保存与激活 |
-| 其它 | `adt_call`、`adt_repository`、`adt_any_object`、`adt_validate_name`、`adt_catalog_search` |
+| 其它 | `adt_call`、`adt_repository`、`adt_any_object`、`adt_catalog_search` |
 
 哪个 action 属于哪个工具，以运行时 `adt_catalog_search` 返回的目录为准。
 
