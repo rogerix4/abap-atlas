@@ -4,6 +4,53 @@ Notable changes to this package, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version numbers follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.5] - 2026-12-19
+
+### Added
+
+- Expanded the ADT-backed capability surface since 1.1.4: package settings, package interfaces and
+  use-access checks, package contents/tree; repository vocabularies (release states, executable
+  object types, ABAP language versions), structured repository search, object relation
+  components/network, object classification, repository object properties, favorites and usage
+  scope; DDIC parser/SQLScript validation, full-name element information, lock-object ADT reads,
+  code-completion insertion; CDS/DCL validation and helpers (annotation definitions, element-mapping
+  strategies, migration reads, related objects, behavior-definition tooling, service-binding
+  discovery, BAdI validation/custom-logic registration); BOPF helper services; package/transport
+  helpers (batch transport check, unified diff, hard release, facets, Solution Manager
+  capabilities/check/config/approval); batch object deletion/check; full dynamic-logpoint lifecycle;
+  and data-preview metadata/colcount/associations plus CDS preview by DDL source name.
+- Added the complete `adt_logpoint` read/write surface (create, update, deactivate, logs reset,
+  logs list/get/delete) with official defaults, `expiresAt` mapped to `activation@activeUntil`, and
+  read-back verification.
+
+### Changed
+
+- Aligned the HTTP/ADT layer with the official client: CSRF refusal detection from the
+  `x-csrf-token` header, `sap-adt-saplb` session affinity, ICM no-session handling, stateless
+  requests for check/activation/inactive/unit/ATC reads, activation preaudit parameters, lock
+  Accept negotiation, transport error identity, XML parsing strictness on safety-critical answers,
+  and fewer bridge fallbacks.
+- Fixed release-specific routing: DDIC self-healing and alternative collections on 7.50, table
+  update/delete through the served collection, lock-object reads on 8.16, CDS view-name mapping,
+  data-preview entity requests via POST plus the 7.50 DDIC statement fallback, and `E_NOT_ADVERTISED`
+  instead of raw 404s where a release publishes no resource.
+- Fixed reported lifecycle and quality defects: logpoint serializer/default values, SmartForm/Smart
+  Style raw-XML save, ATC result ordering and finding lookup, search-help deletion, transport
+  request/task release and deletion diagnostics, and batch deletion fallback per object.
+- Synchronized `docs/CAPABILITY.md` / `docs/CAPABILITY.zh-CN.md` (contiguous capability numbering)
+  and both READMEs with the reduced capability surface.
+- Rebuilt the native binaries from the updated core for `win32-x64`, `darwin-arm64`,
+  `darwin-x64` and `linux-x64`.
+
+### Removed
+
+- Removed the interactive debugger surface (`adt_debugger`, `adt_debugger_write`), plus
+  `adt_crosstrace`, `adt_sql_monitor`, `adt_performance_trace`, `adt_keyword_doc` and
+  `adt_validate_name`; the full catalogue now carries 93 tools.
+- Removed actions neither measured release could serve usefully: `adt_versions
+  action=modifications_get`, `adt_atc action=cancel`, `adt_performance_trace action=directory_put`
+  and `adt_transport action=objectkeys`.
+
 ## [1.1.4] - 2026-12-18
 
 ### Changed
