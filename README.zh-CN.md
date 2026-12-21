@@ -8,10 +8,14 @@
 
 **不用 Eclipse，不做 GUI 自动化。走 ADT REST API，每次改动都回读验证。**
 
+![version](https://img.shields.io/github/package-json/v/rogerix4/abap-atlas?style=flat-square)
+![CI](https://github.com/rogerix4/abap-atlas/actions/workflows/ci.yml/badge.svg?branch=main)
+![CodeQL](https://github.com/rogerix4/abap-atlas/actions/workflows/codeql.yml/badge.svg?branch=main)
+![platforms](https://img.shields.io/badge/platforms-4-blue?style=flat-square)
 ![MCP tools](https://img.shields.io/badge/MCP_tools-94-blue?style=flat-square)
 ![ABAP](https://img.shields.io/badge/ABAP-7.50%20to%208.16-0a7aba?style=flat-square)
 ![Node](https://img.shields.io/badge/node-%3E%3D22-brightgreen?style=flat-square)
-![License](https://img.shields.io/badge/license-source--available-orange?style=flat-square)
+![License](https://img.shields.io/badge/license-PolyForm--Noncommercial--1.0.0-orange?style=flat-square)
 
 **[快速开始](#2-快速开始) · [能做什么](#3-能做什么) · [不做什么](#4-不做什么) · [安全模型](#5-安全模型) · [文档](#7-文档)**
 
@@ -300,7 +304,8 @@ npm run doctor     # 连每个已配置的系统并打印其策略
 
 ## 8. 许可证
 
-Apache License 2.0 附加一条约定：允许使用、评估、教学与非商业研究，也允许在公司内部使用；出售本
-作品，或把它作为付费产品或服务的一部分分发，需要另行取得许可。因此本项目是 source-available，而
-不是 OSI 认可的开源项目，托管平台可能把它标记为自定义许可。全文见
-[LICENSE](LICENSE)。
+[PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0)：只
+允许非商业用途。个人使用、研究、教学、慈善机构、公共研究机构与政府机构属于允许用途；出售本作品、
+把它作为付费产品或服务的一部分分发，或在公司的业务运营中使用，需要另行取得版权持有人的许可。因此
+本项目是 source-available，不是 OSI 认可的开源项目，托管平台可能把它标记为非开源许可。全文（含
+Required Notice 行）见 [LICENSE](LICENSE)。

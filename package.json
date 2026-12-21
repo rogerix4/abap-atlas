@@ -1,9 +1,10 @@
 {
   "name": "abap-atlas",
-  "version": "1.1.5",
+  "version": "1.1.6",
   "description": "MCP server for SAP ABAP over ADT: objects, quality gates, transports, diagnostics, data",
+  "mcpName": "io.github.rogerix4/abap-atlas",
   "type": "module",
-  "license": "SEE LICENSE IN LICENSE",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "author": "rogerix4",
   "repository": {
     "type": "git",
@@ -79,15 +80,15 @@
   },
   "packageManager": "npm@11.12.1",
   "dependencies": {
-    "@modelcontextprotocol/server": "^2.4.0",
+    "@modelcontextprotocol/server": "^2.6.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^24.0.0",
-    "eslint": "^9.39.5",
+    "@types/node": "^26.6.12",
+    "eslint": "^10.17.0",
     "prettier": "^3.10.1",
     "tsx": "^4.19.2",
-    "typescript": "^5.9.3",
-    "typescript-eslint": "^8.73.0"
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.76.0"
   }
 }
