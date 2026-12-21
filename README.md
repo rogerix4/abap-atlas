@@ -8,10 +8,14 @@
 
 **No Eclipse, no GUI automation. The ADT REST API, with a read-back after every change.**
 
+![version](https://img.shields.io/github/package-json/v/rogerix4/abap-atlas?style=flat-square)
+![CI](https://github.com/rogerix4/abap-atlas/actions/workflows/ci.yml/badge.svg?branch=main)
+![CodeQL](https://github.com/rogerix4/abap-atlas/actions/workflows/codeql.yml/badge.svg?branch=main)
+![platforms](https://img.shields.io/badge/platforms-4-blue?style=flat-square)
 ![MCP tools](https://img.shields.io/badge/MCP_tools-94-blue?style=flat-square)
 ![ABAP](https://img.shields.io/badge/ABAP-7.50%20to%208.16-0a7aba?style=flat-square)
 ![Node](https://img.shields.io/badge/node-%3E%3D22-brightgreen?style=flat-square)
-![License](https://img.shields.io/badge/license-source--available-orange?style=flat-square)
+![License](https://img.shields.io/badge/license-PolyForm--Noncommercial--1.0.0-orange?style=flat-square)
 
 **[Quick start](#2-quick-start) · [What it can do](#3-what-it-can-do) · [What it does not do](#4-what-it-does-not-do) · [Security model](#5-security-model) · [Documents](#7-documents)**
 
@@ -340,8 +344,10 @@ npm run doctor     # connect to every configured system and print its policy
 
 ## 8. Licence
 
-Apache License 2.0 with an additional term: use, evaluation, teaching and non-commercial research are
-permitted, and so is internal use inside a company; selling the work, or shipping it as part of a paid
-product or service, needs a separate licence. The project is therefore source-available, not
-OSI-approved open source, and hosting platforms may report it as a custom licence. The full text is in
-[LICENSE](LICENSE).
+[PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0):
+non-commercial use is the only permitted purpose. Personal use, research, teaching, charitable
+organisations, public research organisations and government institutions are permitted purposes;
+selling the work, shipping it inside a paid product or service, or using it in the business operations
+of a company needs a separate licence from the copyright holder. The project is therefore
+source-available, not OSI-approved open source, and hosting platforms may report it as a non-open
+licence. The full text, with the Required Notice line, is in [LICENSE](LICENSE).
