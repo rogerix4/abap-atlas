@@ -4,6 +4,34 @@ Notable changes to this package, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version numbers follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.6] - 2026-12-21
+
+### Added
+
+- `server.json` plus the `mcpName` field in `package.json`, and a manual `mcp-registry` workflow that
+  publishes this package to the official MCP registry.
+- README badges for the published version, CI, CodeQL, the supported platforms and the licence, in
+  both languages.
+
+### Changed
+
+- The tools whose requirement depends on a value now say so where a client keeps it, because a
+  top-level JSON Schema `anyOf`/`allOf` is dropped before a model sees the tool: `adt_object_create`
+  (`packageName`, or `group` for a container-scoped type), `adt_object_write` (`transportRequest`
+  unless the package is `$TMP`), `adt_object_patch` (a line range or a `find`), `adt_object_delete`,
+  `adt_edit_review` (`editId`) and `adt_inactive_list` (`uris`).
+- `adt_help tool=<name>` now answers the rule the schema cannot spell, lists what every action
+  refuses to run without, and names the default action where `action` may be omitted.
+- A missing argument answers `E_ARGUMENTS` with a `nextAction` that names the call supplying it, and
+  `adt_object_patch` reads its edit shape before contacting the system.
+- Write and delete split tools require an `action` and no longer inherit the read tool's default.
+- Section 0.3 of `docs/CAPABILITY.md` and `docs/CAPABILITY.zh-CN.md` now describes `actionArguments`,
+  the rules carried by the tool descriptions and `adt_help`, and why no schema carries a top-level
+  combinator.
+- Licence moved to the PolyForm Noncommercial License 1.0.0: `LICENSE`, `package.json`,
+  `CONTRIBUTING.md` and section 8 of both READMEs.
+- Rebuilt the native binary `win32-x64/atlas-server.single.exe` from the updated core.
+
 ## [1.1.5] - 2026-12-19
 
 ### Added

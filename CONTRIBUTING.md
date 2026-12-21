@@ -106,5 +106,5 @@ the key to change. A refusal tells the reader how to fix it.
 
 ## 8. Licence
 
-Contributions are published under the licence in [LICENSE](LICENSE): Apache 2.0 with an additional
-non-commercial restriction.
+Contributions are published under the licence in [LICENSE](LICENSE): PolyForm Noncommercial License
+1.0.0 (non-commercial use only).

@@ -56,10 +56,15 @@ system advertises.
 
 A family tool (one tool with several actions) declares its input per action: a merged schema would make
 every field optional and turn one action's requirement into another action's duty, so each action's
-required fields are written into `tools/list` as JSON Schema `allOf` + `if/then`
-(`if action=lock_object_create then required ["packageName", "primaryTable"]`). Two key names for one
-thing (`name` and `packageName`) are declared as `anyOf`. A missing field is refused by argument
-validation before the handler runs, naming the field.
+required fields are published beside the tool as `actionArguments` (in its schema, and as one row per
+action in `adt_help tool=<name>`). Two key names for one thing (`name` and `packageName`) are answered by
+the handler, which names the one it read. No schema carries a top-level JSON Schema combinator:
+clients drop `anyOf`, `oneOf`, `allOf`, `not`, `if`, `then` and `else` at the top level before a model
+sees the tool, so a rule written there would not reach the caller. The rule lives where it is read and
+where it is enforced: a requirement that depends on a value is stated in the tool description
+(`packageName`, or `group` for a container-scoped type; `transportRequest` unless the package is
+`$TMP`; a line range or a `find`), the tool-level conditions travel with the catalogue and `adt_help` as
+its rule, and argument validation or the handler refuses a missing field and names it.
 
 This holds for every tool that takes an `action`: the four actions of `adt_codeintel` require
 `type`+`name`+`line`+`column`, `content_get`/`diff_get` of `adt_versions` require `version`,

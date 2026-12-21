@@ -51,10 +51,14 @@
 命名；`adt_system_capabilities` 列出某个系统对外声明的资源。
 
 族工具（一个工具带多个 `action`）的入参按 action 分述：合并后的 schema 把每个字段都设为可选，否则
-一个 action 需要的字段会变成其它 action 的义务；每个 action 自己的必输字段改用 JSON Schema 的
-`allOf` + `if/then` 写在 `tools/list` 里（`if action=lock_object_create then required
-["packageName", "primaryTable"]`），因此模型在调用前就能读到要传什么。同一件事的两种键名（`name` 与
-`packageName`）以 `anyOf` 声明为二选一。缺字段时由参数校验在进入处理函数之前拒绝并指出字段名。
+一个 action 需要的字段会变成其它 action 的义务；每个 action 自己的必输字段以 `actionArguments`
+写在工具旁边（schema 里一份，`adt_help tool=<名>` 每个 action 一行），因此模型在调用前就能读到要传
+什么。同一件事的两种键名（`name` 与 `packageName`）由处理函数作答，指出实际读的是哪一个。schema 顶层
+不写 JSON Schema 组合关键字：客户端会在模型看到工具之前删掉顶层的 `anyOf`、`oneOf`、`allOf`、
+`not`、`if`、`then`、`else`，写在那里的规则传不到调用方。规则写在它被读到也强被执行的地方：依赖
+取值的必填写在工具描述里（`packageName`，容器型对象给 `group`；包不是 `$TMP` 时给
+`transportRequest`；行区间或 `find`），工具级条件随目录与 `adt_help` 的 rule 一起给出，缺字段由参数
+校验或处理函数拒绝并点名。
 
 这条约定覆盖全部带 `action` 的工具：`adt_codeintel` 的四个动作都要求 `type`+`name`+`line`+`column`，
 `adt_versions` 的 `content_get`/`diff_get` 要求 `version`，`adt_aff` 的 `files_list`/`read` 要求 `type`。
