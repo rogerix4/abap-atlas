@@ -1,11 +1,10 @@
 /**
  * Bidirectional host bridge to the native Rust server (`atlas-server --host-bridge`).
  *
- * `native/<platform>/` carries `atlas-server.full[.exe]` (local working copy) and/or
- * `atlas-server.single[.exe]` (published binary + `manifest.json`). When the single binary is
- * launched and `manifest.json` exists beside it, its byte length and SHA-256 are verified before
- * spawning. Outbound HTTP/HTTPS calls (`host/http`) are served here on behalf of the Rust process
- * using Node's TLS/CA configuration.
+ * `native/<platform>/` carries `atlas-server[.exe]` and `manifest.json`. When the binary is launched
+ * and `manifest.json` exists beside it, its byte length and SHA-256 are verified before spawning.
+ * Outbound HTTP/HTTPS calls (`host/http`) are served here on behalf of the Rust process using Node's
+ * TLS/CA configuration.
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -21,7 +20,7 @@ import { serverVersion } from "./version.js";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PLATFORM = `${process.platform}-${process.arch}`;
 const SUFFIX = process.platform === "win32" ? ".exe" : "";
-const NAMES = [`atlas-server.full${SUFFIX}`, `atlas-server.single${SUFFIX}`];
+const NAMES = [`atlas-server${SUFFIX}`];
 
 /** One tool answer in the shape the MCP layer takes. */
 interface ToolAnswer {
@@ -89,26 +88,11 @@ export function rustServerPath(): string | undefined {
   return undefined;
 }
 
-/**
- * Which build this host launches, read from the file it found.
- *
- * The name *is* the profile: the release build writes `atlas-server.single[.exe]` and the working
- * copy `atlas-server.full[.exe]`, and the restricted one starts the development entries the start
- * list names, leaving the rest declared but unserved. `undefined` when this platform carries neither
- * build.
- */
-export function rustServerProfile(): "single" | "full" | undefined {
-  const binary = rustServerPath();
-  if (!binary) return undefined;
-  return basename(binary).includes(".single") ? "single" : "full";
-}
-
-/** Verifies `atlas-server.single[.exe]` against `manifest.json` when present beside the binary. */
+/** Verifies `atlas-server[.exe]` against `manifest.json` when present beside the binary. */
 export function verifyBinaryManifest(binaryFile: string): void {
   // A pending copy carries the same manifest entry as the file it replaces: the suffix is a build
   // detail, not a second binary.
   const name = basename(binaryFile).replace(/\.pending$/, "");
-  if (!name.includes(".single")) return;
   const manifestPath = join(dirname(binaryFile), "manifest.json");
   if (!existsSync(manifestPath)) return;
 
@@ -518,7 +502,6 @@ export class RustServer {
 
   async doctor(): Promise<{
     primarySystem?: string;
-    profile?: string;
     ok: boolean;
     systems: Array<{
       id: string;
@@ -533,7 +516,6 @@ export class RustServer {
   }> {
     return (await this.request("atlas/doctor", {})) as {
       primarySystem?: string;
-      profile?: string;
       ok: boolean;
       systems: Array<{
         id: string;

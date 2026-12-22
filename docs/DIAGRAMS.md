@@ -22,7 +22,6 @@ preview.
 | 11 | Proving a delete | `ARCHITECTURE.md` section 7.8 |
 | 12 | The request a write is booked into | `ARCHITECTURE.md` section 7.4 |
 | 13 | The lock an object keeps | `ARCHITECTURE.md` section 7.1 |
-| 14 | The shipped build: one development system | `RELEASE-PROFILE.md` section 1 |
 
 ## 1. Layers and the import direction
 
@@ -385,48 +384,3 @@ stateDiagram-v2
     SAP opens a task of the caller inside it
   end note
 ```
-
-## 14. The shipped build: development systems only
-
-The build the package carries is the restricted one: development systems only, and a shorter
-catalogue. That is a release decision, not the limit of what this code can do. The full build of the
-same source carries neither restriction and is simply not published (see
-[RELEASE-PROFILE.md](RELEASE-PROFILE.md)).
-
-The package carries a native server that narrows the run at load time, before a credential is
-resolved. Every entry `startSystems` names starts (any number of development entries), and the
-entries outside the list are dropped: their credentials are never read, no session is opened for
-them, and no tool can address them. With `[]` every configured entry is considered and only the
-non-development ones are dropped; a list that names one is refused at start-up. A restricted
-capability is absent from the catalogue, so neither `tools/list` nor `adt_help` answers it, and a
-call that reaches one anyway (by object type, class category or ADT collection) is refused by the
-same server before the request is sent. The TypeScript entry has no part in this and no switch for
-it.
-
-```mermaid
-flowchart TD
-  CFG["abap-atlas.config.jsonc<br/>any number of entries"] --> P["native server<br/>loads the file"]
-  P --> Q1{"startSystems names<br/>a configured entry?"}
-  Q1 -->|"no"| X1["refused at start<br/>E_INVALID_ARGUMENT<br/>no session, no tool"]
-  Q1 -->|"yes"| Q2{"every started entry<br/>runs mode dev?"}
-  Q2 -->|"no"| X2["refused at start<br/>E_MODE_FORBIDDEN<br/>no session, no tool"]
-  Q2 -->|"yes"| A["Atlas<br/>every started development entry"]
-  A --> I["entries outside the list are dropped<br/>with [], the non-development ones"]
-  A --> L["tools/list + adt_help<br/>only what this release offers"]
-  A --> S["one ADT session<br/>per started system"]
-  S --> N["a call naming no system<br/>runs on the first started entry"]
-  S --> O["a call naming another entry"]
-  O --> X3["E_INVALID_ARGUMENT<br/>the request is never sent"]
-  S --> C["a path, type or category<br/>from a closed chapter"]
-  C --> X4["E_CAPABILITY_DISABLED<br/>the request is never sent"]
-
-  classDef step fill:#eaf1fa,stroke:#2f6fa8,stroke-width:1.5px,color:#12314f
-  classDef ask fill:#fdf6e3,stroke:#a5712f,stroke-width:1.5px,color:#4a3210
-  classDef stop fill:#fdecea,stroke:#b03a2e,stroke-width:1.5px,color:#5c1a13
-  classDef ok fill:#e8f5e9,stroke:#2e7d32,stroke-width:1.5px,color:#14361a
-
-  class CFG,P,A,I,L,S,N step
-  class Q1,Q2,O ask
-  class X1,X2,X3 stop
-```
-

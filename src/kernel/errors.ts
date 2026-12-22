@@ -40,6 +40,12 @@ type ErrorCode =
   // object is refused. Distinct from E_TRANSPORT_LOCKED because the remedy differs: there is no request
   // to pass, the entry has to be removed in the system (SE16 on `TLOCK`, SAP note 999668).
   | "E_TRANSPORT_ORPHAN"
+  // The number is **released** (`E070-TRSTATUS` not `D`): it cannot take an object any more. Every
+  // change requirement gets its own request; a released one is never reused.
+  | "E_TRANSPORT_RELEASED"
+  // The request is open and mine but carries no open task of mine, and creating one did not work: a
+  // task has to exist before an object can be recorded in it.
+  | "E_TRANSPORT_TASK"
   | "E_VERIFY_MISMATCH"
   // The in-system bridge module was replaced between the check and the call, so the operation ran on
   // the generation before it and was **not** repeated: a replay is how a create runs twice.

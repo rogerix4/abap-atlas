@@ -4,6 +4,51 @@ Notable changes to this package, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version numbers follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.7] - 2026-12-22
+
+### Changed
+
+- One build, one binary: the `full`/`single` profiles are gone. The package ships the complete tool
+  catalogue (93 tools, 209 actions) and the native server is `atlas-server[.exe]` with `manifest.json`
+  on every platform; the restricted surface, its development-systems-only start rule and its
+  `E_CAPABILITY_DISABLED` chapter refusals are removed. `docs/RELEASE-PROFILE.md` is deleted.
+- `tools/list` now carries 23 tools: `adt_transport`, `adt_data_preview` and `adt_data_sql` are
+  visible beside the rest of the core set; the CDS/RAP, enhancement, GUI status/title, screen,
+  transaction and SmartForm families are reachable in the same binary through `adt_invoke`.
+- Write refusals for another user's transport number state the attempt, the number passed and its
+  request: `write of PROG Z... refused: task DEVK900002 belongs to OTHER (request DEVK900001), not
+  to you. Nothing was sent. Ask OTHER and pass confirmForeignRequest: true, or use a request of your
+  own.`
+- An unknown tool name answers `E_UNKNOWN` ("no tool named X on this server; adt_help without `tool`
+  lists every name it serves") in every build.
+- `scripts/manifest.mjs`, `package.json` `files` and the repository ignore allowlist name
+  `atlas-server` / `atlas-server.exe`.
+- Three irreversible actions now have switches of their own, all `false` by default like
+  `allowReleaseTransport`: `allowDeletePackage` gates `adt_package action=delete`,
+  `allowDeleteTransport` gates `adt_transport action=delete`, and `allowTadirDelete` gates removing a
+  `TADIR` row that is not a local `$TMP` one. Each refusal is `E_CAPABILITY_DISABLED` and names the
+  key to turn on.
+- `adt_tadir_sweep` follows SAP's own split of the catalogue: a `$TMP` row is removed with its
+  object, a row of a package that records changes is only flagged deleted (`DELFLAG = 'X'`) unless
+  `allowTadirDelete` is on - decided from `TDEVC-KORRFLAG`, with the object's own storage as the only
+  proof that it is gone, and a kept row is counted under `blocked` with a note naming it. A sweep
+  that removes rows needs `confirm` repeating `namePattern`; nothing is sent without it.
+- `adt_object_delete` with `purgeOrphan` follows the same rule, and its schema description says so.
+- `docs/CONFIGURATION.md` / `.zh-CN.md` document the three switches and the rule,
+  `docs/CAPABILITY.md` / `.zh-CN.md` note them on the package, transport and delete rows, and
+  `abap-atlas.config.example.jsonc` carries them, commented.
+
+### Fixed
+
+- A bridge-created object on a release without the ADT dictionary collections (7.50) now leaves the
+  object directory entry the ADT route leaves, so deleting it works on that route too.
+  `RS_DD_DELETE_OBJ` answered `E_AUTH 403` ("no package") for a table and opened the request dialog
+  (`SAPLSTRD 0100`) for a lock object, because the object had no `TADIR` row. A bridge create inserts
+  the missing row once through `TR_TADIR_INTERFACE`; a bridge delete sets it as SE11's delete does -
+  removed for a local package, `DELFLAG = 'X'` for a package that records changes - and neither adds
+  a message to the answer.
+- Rebuilt the native binary for `win32-x64` from this core.
+
 ## [1.1.6] - 2026-12-21
 
 ### Added

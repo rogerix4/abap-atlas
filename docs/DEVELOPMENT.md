@@ -6,7 +6,7 @@ The layout of this repository, what a change has to pass, and where the native s
 The package is a Node host around a native server. The host binds the MCP transport, reads the
 configuration and serves outbound HTTP through Node's TLS stack; the native server owns the tool
 catalogue, the ADT protocol, policy and execution. **The native server is built separately and
-arrives as a published artefact** under `src/native/<platform>/`: `atlas-server.single[.exe]` and the
+arrives as a published artefact** under `src/native/<platform>/`: `atlas-server[.exe]` and the
 `manifest.json` that describes it. `npm run build` compiles `src/` into `dist/` and copies that
 directory; it runs no cargo, and a tree whose `src/native` is empty still compiles and packages.
 
@@ -47,13 +47,13 @@ runs the whole sequence in release order.
 The tools themselves live in the native server, which is built and packaged outside this repository.
 What a change has to update here is the part a user reads and the part that is verified:
 
-1. **The published artefact.** Replace `src/native/<platform>/` with a build of the published profile
+1. **The published artefact.** Replace `src/native/<platform>/` with a build of the core server
    and commit it with the change; `scripts/manifest.mjs` proves the pair matches. A platform
    directory that is missing makes the host answer `E_UNSUPPORTED` on that platform rather than fail
    at start-up, so an incomplete set is visible but not fatal.
 2. **The documentation of what a user sees**: `README.md`, the capability matrix in
-   `docs/CAPABILITY.md` (and its zh-CN pair), `docs/RELEASE-PROFILE.md` when a chapter opens or
-   closes, and a key in `docs/CONFIGURATION.md` when the capability adds one.
+   `docs/CAPABILITY.md` (and its zh-CN pair), and a key in `docs/CONFIGURATION.md` when the
+   capability adds one.
 3. **The repository instructions** an agent reads: `AGENTS.md`, and the pointer files listed in
    section 4 when a new client needs one.
 
@@ -80,8 +80,9 @@ has none of it: never require it, never link to it as documentation, and do not 
 ordinary work.
 
 The same applies to two other local-only things: `abap-atlas.config.jsonc` (real hosts, clients and
-credential references) and `src/native/*/atlas-server.full[.exe]` (the working-copy build a
-contributor runs). Both are ignored by `.gitignore` and absent from the package.
+credential references) and `src/native/*/` ahead of a sync (a platform directory the package carries
+is committed; anything else under it is a leftover). Both are ignored by `.gitignore` and absent from
+the package.
 
 ## 4. Agent files in this repository
 

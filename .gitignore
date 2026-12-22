@@ -16,13 +16,13 @@ abap-atlas.config.local*.jsonc
 .env
 .env.*
 
-# The native server directory carries two builds per platform. `atlas-server.single[.exe]` and its
-# `manifest.json` are the published pair and are committed. Everything else in that directory is a
-# working copy or a leftover, whatever it is called: a renamed build must not slip in by changing its
-# name, so the rule is an allowlist rather than a list of names to refuse.
+# The native server directory carries one binary per platform: `atlas-server[.exe]` and its
+# `manifest.json` are committed. Everything else in that directory is a leftover, whatever it is
+# called: a renamed build must not slip in by changing its name, so the rule is an allowlist rather
+# than a list of names to refuse.
 src/native/*/*
-!src/native/*/atlas-server.single
-!src/native/*/atlas-server.single.exe
+!src/native/*/atlas-server
+!src/native/*/atlas-server.exe
 !src/native/*/manifest.json
 
 # Build output, dependencies and per-run caches.

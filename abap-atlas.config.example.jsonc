@@ -14,10 +14,7 @@
  *
  * `startSystems` lists the ids of the systems this process starts, in the order the file names
  * them; the first one is the primary system a call that omits `system` addresses, and `[]` starts
- * every configured system. The binary personal trial starts only development entries: with `[]`
- * the other modes stay declared but are not started, and a list that names one is refused at
- * start-up (data safety - the release is restricted by choice, not by what the code can do; see
- * docs/RELEASE-PROFILE.md).
+ * every configured system.
  *
  * Full reference: docs/CONFIGURATION.md
  */
@@ -219,7 +216,17 @@
       "sql": true,
       // Releasing a request is irreversible, so `write` never implies it. Off unless a system turns
       // it on; a release keeps its own `confirm` naming the request.
-      "allowReleaseTransport": false
+      "allowReleaseTransport": false,
+      // The same holds for the other irreversible deletes: deleting a package and deleting a request
+      // are off unless a system turns them on, and each still keeps its own `confirm`.
+      "allowDeletePackage": false,
+      "allowDeleteTransport": false,
+      // Removing a `TADIR` row is split the way SAP splits it. A local `$TMP` row is removed with its
+      // object. A row of a package that records changes is only flagged deleted (`DELFLAG='X'`), which
+      // is what SAP's own delete does and what the release of its request settles; removing such a
+      // row as well (`adt_tadir_sweep`, `purgeOrphan`) needs this switch, and neither removes a row
+      // whose object still exists.
+      "allowTadirDelete": false
     },
     "writePackages": ["$TMP", "Z*", "Y*"],
     // Object names a create, a change or a delete may address. `["*"]` opens the dimension; a

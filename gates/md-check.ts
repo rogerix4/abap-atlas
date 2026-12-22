@@ -37,12 +37,10 @@ const PUBLIC = [
   "docs/DIAGRAMS.md",
   "docs/DEVELOPMENT.md",
   "docs/MARKDOWN-STYLE.md",
-  "docs/RELEASE-PROFILE.md",
   "README.zh-CN.md",
   "docs/CONFIGURATION.zh-CN.md",
   "docs/ARCHITECTURE.zh-CN.md",
   "docs/DIAGRAMS.zh-CN.md",
-  "docs/RELEASE-PROFILE.zh-CN.md",
   "LICENSE",
 ];
 

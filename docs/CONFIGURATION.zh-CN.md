@@ -62,8 +62,6 @@ abap-atlas doctor          # connect to every system and print its effective pol
 
 未知的 `mode` 按 `prd` 处理。因此写错只会让系统更严格，绝不会更宽松。
 
-随包发布的构建**只启动开发条目**：`startSystems` 为 `[]` 时，质量与生产条目保持声明但不启动；列表里点名这类条目则启动时直接拒绝。这是发布决定，不是系统能力不足：完整构建会把列表命名的每个条目都启动，不限模式，也不限于一个系统，只是不对外发布。见
-[RELEASE-PROFILE.zh-CN.md](RELEASE-PROFILE.zh-CN.md) 第 1 节。
 
 ## 3. 模式
 
@@ -90,6 +88,20 @@ bridge 必须先安装它才能作答。该安装需要 `write` **或** `activat
 
 释放传输请求有单独的开关 `policy.capabilities.allowReleaseTransport`，它在包括 `dev` 在内的每个 mode 里都是关闭的。
 开关关闭时 `adt_transport action=release` 会在读取请求之前拒绝，所以释放只发生在明确打开它的配置里。
+
+另外三个开关管的是其余不可逆的动作，默认同样关闭：
+
+| 开关 | 默认 | 它允许什么 |
+| --- | --- | --- |
+| `allowReleaseTransport` | `false` | `adt_transport action=release` |
+| `allowDeleteTransport` | `false` | `adt_transport action=delete`（`adt_transport_delete` 工具） |
+| `allowDeletePackage` | `false` | `adt_package action=delete`（`adt_package_delete` 工具） |
+| `allowTadirDelete` | `false` | 删掉不是本地 `$TMP` 的 `TADIR` 行（`adt_tadir_sweep` 的 `dryRun=false`、`adt_object_delete` 的 `purgeOrphan`） |
+
+`allowTadirDelete` 沿用 SAP 自己的切法：`$TMP` 的目录行随对象一起删；记录变更的包的目录行只打删除标记
+（`DELFLAG = 'X'`），SAP 自己的删除就是这样做的，行由拥有它的请求释放时结算。把这样的行也删掉，才是这个开关打开的
+事。两条路径都不会删对象还在的行：清扫与清除都问对象自己的存储，对象还在时答复会写明。会删行的清扫还要一次二次确认，
+`confirm` 重复 `namePattern`，不给就什么都不发。
 
 每次检查都按这个顺序过两道闸门，任何一道都可以单独拒绝：
 

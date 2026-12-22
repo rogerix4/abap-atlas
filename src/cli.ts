@@ -19,7 +19,7 @@ import {
 import { serveHttp } from "./core/http-server.js";
 import { AtlasError } from "./kernel/errors.js";
 import { log, setLogLevel } from "./kernel/log.js";
-import { RustServer, rustServerProfile } from "./kernel/rust-server.js";
+import { RustServer } from "./kernel/rust-server.js";
 import { createServer } from "./mcp/server.js";
 
 /**
@@ -43,22 +43,14 @@ function isServeInvocation(argv: string[]): boolean {
 /**
  * What the running server serves, as opposed to what the configuration file lists.
  *
- * A working copy keeps every entry it declares; a published build starts the development entries the
- * start list names and leaves the rest declared but unserved. Reporting the file's count would name
- * systems this build never connected to.
+ * The start list is what this process starts; `[]` starts every configured system.
  */
-function servedSystems(config: HostConfig): { systems: number; profile?: string } {
-  const profile = rustServerProfile();
-  // The start list is what this process starts; `[]` starts every configured system. The native
-  // server is the one that drops any non-development entry a restricted build refuses.
+function servedSystems(config: HostConfig): { systems: number } {
   const started =
     config.startSystems.length === 0
       ? config.systems
       : config.systems.filter((system) => config.startSystems.includes(system.id));
-  return {
-    systems: started.length,
-    ...(profile ? { profile } : {}),
-  };
+  return { systems: started.length };
 }
 
 function applySystemOverride(
@@ -102,7 +94,7 @@ async function doctor(
     process.stdout.write(`config: ${loaded.path}\n`);
     for (const warning of loaded.warnings) process.stdout.write(`warning: ${warning}\n`);
     process.stdout.write(
-      `primary system: ${report.primarySystem ?? primarySystemId(loaded.config)} (${report.profile ?? "native"})\n`,
+      `primary system: ${report.primarySystem ?? primarySystemId(loaded.config)}\n`,
     );
     for (const sys of report.systems) {
       process.stdout.write(`policy ${sys.id} (${sys.mode}): ${sys.policySummary}\n`);

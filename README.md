@@ -12,7 +12,7 @@
 ![CI](https://github.com/rogerix4/abap-atlas/actions/workflows/ci.yml/badge.svg?branch=main)
 ![CodeQL](https://github.com/rogerix4/abap-atlas/actions/workflows/codeql.yml/badge.svg?branch=main)
 ![platforms](https://img.shields.io/badge/platforms-4-blue?style=flat-square)
-![MCP tools](https://img.shields.io/badge/MCP_tools-94-blue?style=flat-square)
+![MCP tools](https://img.shields.io/badge/MCP_tools-93-blue?style=flat-square)
 ![ABAP](https://img.shields.io/badge/ABAP-7.50%20to%208.16-0a7aba?style=flat-square)
 ![Node](https://img.shields.io/badge/node-%3E%3D22-brightgreen?style=flat-square)
 ![License](https://img.shields.io/badge/license-PolyForm--Noncommercial--1.0.0-orange?style=flat-square)
@@ -24,22 +24,13 @@
 ---
 
 > [!IMPORTANT]
-> **The published build is the restricted one: development systems only, and a shorter catalogue.**
+> **One server per platform, and every tool the catalogue carries is in it.**
 >
-> The package carries one server per platform (Windows, macOS and Linux) and starts the one that
-> matches. Every tool it serves comes from that binary; no configuration selects it. Only the
-> restricted build ships. The full build of the same source starts systems in any mode and serves the
-> whole catalogue, and is not published.
->
-> The restricted build starts the systems `startSystems` lists, each with `mode: "dev"`. With `[]`
-> every configured development entry starts and the QAS and PRD entries are dropped at start-up; a
-> list that names one is refused. That is a data safety trade (section 5), not a missing feature. A
-> system that did not start is never loaded, connected or listed.
->
-> The catalogue is cut for the same reason: `tools/list` carries the core set this release serves,
-> and every other tool is reached through `adt_help` and `adt_invoke`, so a schema is an answer rather
-> than a cost paid on every request. [docs/RELEASE-PROFILE.md](docs/RELEASE-PROFILE.md) says which
-> chapters are left out and why.
+> The package carries one binary per platform (Windows, macOS and Linux) and starts the one that
+> matches. Every tool it serves comes from that binary; no configuration selects it. `tools/list`
+> carries the core set - the tools a session reaches for constantly - and every other tool is reached
+> through `adt_help` and `adt_invoke`, so a schema is an answer rather than a cost paid on every
+> request.
 
 > [!IMPORTANT]
 > The target system must have ADT enabled, and the configured user must be allowed to use it.
@@ -215,17 +206,15 @@ explicitly.
 
 ## 3. What it can do
 
-The full catalogue is **94 tools and 206 actions**; the published (restricted) build serves **68 tools
-and 122 actions**. `tools/list` carries the core set in both (23 tools in the full build, 22 in the
-published one), and every other tool is reached through `adt_invoke` after `adt_help tool=<name>`
-documents its arguments. In the full catalogue 62 tools take an `action` parameter, which groups the
+The catalogue is **93 tools and 209 actions**. `tools/list` carries the core set (23 tools), and
+every other tool is reached through `adt_invoke` after `adt_help tool=<name>` documents its
+arguments. In the catalogue 65 tools take an `action` parameter, which groups the
 verbs under one noun; a mixed tool keeps its read-only actions on its own name and carries writes on
 `<tool>_write` / `<tool>_delete`. A tool that takes `type` accepts the 29 repository object keys
 (`adt_navigate action=object_types_list` prints the current list) and 8 further keys for objects ADT
 publishes no resource for: `SHLP`, `DYNP`, `CUAD`, `SSFO`, `SSST`, `TRAN`, `ENHS`, `ENHO`. How far
 each of those can be created, read, changed and deleted differs per release; an unsupported step is
-refused before a request is sent, and the chapters [RELEASE-PROFILE.md](docs/RELEASE-PROFILE.md)
-closes are refused as a whole, by tool name and by object type.
+refused before a request is sent.
 
 | Task | Tools |
 | --- | --- |
@@ -329,16 +318,13 @@ npm run doctor     # connect to every configured system and print its policy
   other sequences, drawn.
 - [docs/CAPABILITY.md](docs/CAPABILITY.md): the capability matrix, tool by tool and release by
   release.
-- [docs/RELEASE-PROFILE.md](docs/RELEASE-PROFILE.md): what the published build starts and which
-  chapters it leaves out.
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): layout, adding a capability, the checks.
 - [docs/MARKDOWN-STYLE.md](docs/MARKDOWN-STYLE.md): the format of every Markdown file.
 - Simplified Chinese versions: [README.zh-CN.md](README.zh-CN.md),
   [docs/CONFIGURATION.zh-CN.md](docs/CONFIGURATION.zh-CN.md),
   [docs/ARCHITECTURE.zh-CN.md](docs/ARCHITECTURE.zh-CN.md),
-  [docs/DIAGRAMS.zh-CN.md](docs/DIAGRAMS.zh-CN.md),
-  [docs/CAPABILITY.zh-CN.md](docs/CAPABILITY.zh-CN.md) and
-  [docs/RELEASE-PROFILE.zh-CN.md](docs/RELEASE-PROFILE.zh-CN.md).
+  [docs/DIAGRAMS.zh-CN.md](docs/DIAGRAMS.zh-CN.md) and
+  [docs/CAPABILITY.zh-CN.md](docs/CAPABILITY.zh-CN.md).
 - `CONTRIBUTING.md` (published with the source): setup and the rules a change follows.
 - [SECURITY.md](SECURITY.md): supported versions, how to report a vulnerability, the threat model.
 

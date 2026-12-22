@@ -20,7 +20,6 @@
 | 11 | 证明一次删除 | `ARCHITECTURE.zh-CN.md` 第 7.8 节 |
 | 12 | 一次写落在哪个请求里 | `ARCHITECTURE.zh-CN.md` 第 7.4 节 |
 | 13 | 对象身上的锁 | `ARCHITECTURE.zh-CN.md` 第 7.1 节 |
-| 14 | 随包发布的构建：只跑一个开发系统 | `RELEASE-PROFILE.zh-CN.md` 第 1 节 |
 
 ## 1. 分层与 import 方向
 
@@ -360,41 +359,3 @@ stateDiagram-v2
     SAP 会在其中为调用者开一条自己的任务
   end note
 ```
-
-## 14. 随包发布的构建：只启动开发系统
-
-随包发布的构建是受限版本：只启动开发系统，工具面也收窄。这是发布决定，不是系统能力不足；同一套代码的
-完整构建不受这些限制，只是不对外发布（见 [RELEASE-PROFILE.zh-CN.md](RELEASE-PROFILE.zh-CN.md)）。
-
-包里带的原生 server 在加载时就把运行收窄，早于任何凭据解析。`startSystems` 命名的条目全部启动（可以多个开发条目），
-列表之外的条目在那里被丢弃：不会读它们的凭据，不会为它们开会话，也没有工具能寻址到它们。为 `[]` 时考虑全部已配置条目，
-只丢弃非开发条目；列表里点名这类条目则启动即拒绝。受限的能力不在目录里，`tools/list` 与 `adt_help` 都不会作答；如果仍有人
-以对象类型、类目或 ADT 集合的方式碰到它们，同一个 server 会在请求发出前拒绝。TypeScript 入口不参与这件事，也没有开关。
-
-```mermaid
-flowchart TD
-  CFG["abap-atlas.config.jsonc<br/>可有任意多项"] --> P["原生 server<br/>读取配置文件"]
-  P --> Q1{"startSystems 指向<br/>已配置的条目?"}
-  Q1 -->|"否"| X1["启动即拒绝<br/>E_INVALID_ARGUMENT<br/>无会话、无工具"]
-  Q1 -->|"是"| Q2{"每个启动条目<br/>mode = dev?"}
-  Q2 -->|"否"| X2["启动即拒绝<br/>E_MODE_FORBIDDEN<br/>无会话、无工具"]
-  Q2 -->|"是"| A["Atlas<br/>每个启动的开发条目"]
-  A --> I["列表之外的条目被丢弃<br/>为 [] 时丢弃非开发条目"]
-  A --> L["tools/list + adt_help<br/>只列出本版本提供的能力"]
-  A --> S["每个启动系统<br/>一个 ADT 会话"]
-  S --> N["不点名系统的调用<br/>跑在第一个启动条目上"]
-  S --> O["点名另一个条目的调用"]
-  O --> X3["E_INVALID_ARGUMENT<br/>请求永不发出"]
-  S --> C["属于已关闭章节的<br/>路径、类型或类目"]
-  C --> X4["E_CAPABILITY_DISABLED<br/>请求永不发出"]
-
-  classDef step fill:#eaf1fa,stroke:#2f6fa8,stroke-width:1.5px,color:#12314f
-  classDef ask fill:#fdf6e3,stroke:#a5712f,stroke-width:1.5px,color:#4a3210
-  classDef stop fill:#fdecea,stroke:#b03a2e,stroke-width:1.5px,color:#5c1a13
-  classDef ok fill:#e8f5e9,stroke:#2e7d32,stroke-width:1.5px,color:#14361a
-
-  class CFG,P,A,I,L,S,N step
-  class Q1,Q2,O ask
-  class X1,X2,X3 stop
-```
-

@@ -26,9 +26,9 @@ Every other agent file in this repository points here.
 5. Ask `adt_system_capabilities` what the release publishes before relying on a resource. 7.50 and
    8.16 differ, and a missing resource is answered as `E_NOT_ADVERTISED`, never as an empty result.
 
-A tool this client's list does not carry - a `full`-only capability behind a restricted build, or a
-folded one - is called as `adt_invoke {tool: "<name>", arguments: {...}}`; `adt_help` answers the
-same question for both shapes, and without a name it lists every tool the build serves.
+A tool this client's list does not carry - `tools/list` carries the core set only - is called as
+`adt_invoke {tool: "<name>", arguments: {...}}`; `adt_help` answers the same question for both
+shapes, and without a name it lists every tool the server serves.
 
 ## The loop every change follows
 
@@ -142,9 +142,8 @@ Development conventions, the module layout and the rules for adding a tool live 
 | `docs/CONFIGURATION.md` | which key changes the behaviour |
 | `docs/ARCHITECTURE.md` | which module answers a call and which invariant it holds |
 | `docs/DIAGRAMS.md` | the same structure and sequences, drawn |
-| `docs/RELEASE-PROFILE.md` | what the shipped build offers and what it leaves out |
 | `docs/DEVELOPMENT.md` | layout, adding a capability, the checks |
 | `docs/MARKDOWN-STYLE.md` | the format of every Markdown file |
-| `README.zh-CN.md`, `docs/*.zh-CN.md` | the Simplified Chinese versions of the README, the configuration reference, the architecture page, the diagrams, the capability matrix and the release profile |
+| `README.zh-CN.md`, `docs/*.zh-CN.md` | the Simplified Chinese versions of the README, the configuration reference, the architecture page, the diagrams and the capability matrix |
 | `CONTRIBUTING.md` | how to send a change |
 | `SECURITY.md` | supported versions, reporting, threat model |

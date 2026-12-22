@@ -12,7 +12,7 @@
 ![CI](https://github.com/rogerix4/abap-atlas/actions/workflows/ci.yml/badge.svg?branch=main)
 ![CodeQL](https://github.com/rogerix4/abap-atlas/actions/workflows/codeql.yml/badge.svg?branch=main)
 ![platforms](https://img.shields.io/badge/platforms-4-blue?style=flat-square)
-![MCP tools](https://img.shields.io/badge/MCP_tools-94-blue?style=flat-square)
+![MCP tools](https://img.shields.io/badge/MCP_tools-93-blue?style=flat-square)
 ![ABAP](https://img.shields.io/badge/ABAP-7.50%20to%208.16-0a7aba?style=flat-square)
 ![Node](https://img.shields.io/badge/node-%3E%3D22-brightgreen?style=flat-square)
 ![License](https://img.shields.io/badge/license-PolyForm--Noncommercial--1.0.0-orange?style=flat-square)
@@ -24,19 +24,11 @@
 ---
 
 > [!IMPORTANT]
-> **公开发布的是受限版本：只启动开发系统，工具面也收窄。**
+> **每个平台一份 server，目录里的工具都在里面。**
 >
-> 安装包为 Windows、macOS、Linux 各带一份 server，启动时拉起与当前平台匹配的那一份，工具全部由
-> 它提供，没有配置能改选。公开发布的只有受限版本；同一套代码的完整构建能启动任意模式的系统、
-> 也带完整的工具面，只是不对外发布。
->
-> 受限版本启动 `startSystems` 列出的系统，每个都是 `mode: "dev"`。`startSystems` 为 `[]` 时启动全部
-> 已配置的开发条目，QAS 与 PRD 条目在启动时被丢弃；列表里点名这类条目则直接拒绝。这是数据安全上的
-> 取舍（见第 5 节），不是做不到。未启动的系统不会被加载、连接或列出。
->
-> 工具面同样按发布决定裁剪：`tools/list` 只带这一版提供的核心集，其余工具经 `adt_help` 查参数、
-> `adt_invoke` 调用，schema 是按需给出的答案，不再每次请求都付一遍。哪些章节不提供、为什么，见
-> [docs/RELEASE-PROFILE.zh-CN.md](docs/RELEASE-PROFILE.zh-CN.md)。
+> 安装包为 Windows、macOS、Linux 各带一份 server，启动时拉起与当前平台匹配的那一 份，工具全部由
+> 它提供，没有配置能改选。`tools/list` 只带核心集（常调用的那些工具），其余工具经 `adt_help` 查参数、
+> `adt_invoke` 调用，schema 是按需给出的答案，不再每次请求都付一遍。
 
 > [!IMPORTANT]
 > 目标系统必须启用 ADT，且配置的用户有权使用 ADT。
@@ -195,13 +187,11 @@ claude mcp add abap-atlas -- abap-atlas --config <absolute path>/abap-atlas.conf
 
 ## 3. 能做什么
 
-完整目录是 **94 个工具、206 个 action**；发布的受限构建提供 **68 个工具、122 个 action**。两者的
-`tools/list` 都只带核心集（full 23 个、受限 22 个），其余工具先经 `adt_help` 查参数、再由 `adt_invoke`
-调用。完整目录里 62 个工具带 `action` 参数，把同一个名词下的多个动词收在一起；混合读写的工具把只读
-action 留在原名下，把写和删放在 `<tool>_write` / `<tool>_delete`。接受 `type` 的工具认 29 个仓库对象键（`adt_navigate action=object_types_list` 打印当前清单），
+目录是 **93 个工具、209 个 action**。`tools/list` 只带核心集（23 个），其余工具先经 `adt_help` 查参数、
+再由 `adt_invoke` 调用。目录里 65 个工具带 `action` 参数，把同一个名词下的多个动 词收在一起；混合读写的工具把只读
+action 留在原名下，把写和删放在 `<tool>_write` / `<tool>_delete`。接受 `type` 的 工具认 29 个仓库对象键（`adt_navigate action=object_types_list` 打印当前清单），
 另加 8 个 ADT 没有资源的对象键：`SHLP`、`DYNP`、`CUAD`、`SSFO`、`SSST`、`TRAN`、`ENHS`、`ENHO`。
-这些类型能被建、读、改、删到哪一步随版本不同；做不到的那一步会在发出请求之前被拒绝，而
-[RELEASE-PROFILE.md](docs/RELEASE-PROFILE.zh-CN.md) 列出的那些章节整体不受支持，按工具名和对象类型拒绝。
+这些类型能被建、读、改、删到哪一步随版本不同；做不到的那一步会在发出请求之前被拒 绝。
 
 | 任务 | 工具 |
 | --- | --- |
@@ -296,7 +286,7 @@ npm run doctor     # 连每个已配置的系统并打印其策略
 - [docs/ARCHITECTURE.zh-CN.md](docs/ARCHITECTURE.zh-CN.md)：模块、不变量、bridge 协议与存储路径。
 - [docs/DIAGRAMS.zh-CN.md](docs/DIAGRAMS.zh-CN.md)：分层、写入流程、路由、bridge 与其他流程的图。
 - [docs/CAPABILITY.zh-CN.md](docs/CAPABILITY.zh-CN.md)：能力矩阵，逐个工具、逐个版本。
-- [docs/RELEASE-PROFILE.zh-CN.md](docs/RELEASE-PROFILE.zh-CN.md)：公开发布版启动什么、不提供哪些章节。
+
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)：目录结构、新增能力、检查项。
 - [docs/MARKDOWN-STYLE.md](docs/MARKDOWN-STYLE.md)：每个 Markdown 文件的格式。
 - `CONTRIBUTING.md`（随源码一并公开）：环境搭建与一次改动遵循的规则。

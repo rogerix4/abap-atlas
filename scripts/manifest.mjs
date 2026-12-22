@@ -1,5 +1,5 @@
 /**
- * Verifies that `manifest.json` describes the published native binary beside it.
+ * Verifies that `manifest.json` describes the native binary beside it.
  *
  * The manifest is **written by the build that produces the binary** and travels with it, so this
  * repository never re-derives one: a second writer would mean two documents claiming different
@@ -14,8 +14,7 @@
  *
  *     node scripts/manifest.mjs --platform <platform> --directory <dir>
  *
- * The directory must carry exactly one `atlas-server.single[.exe]` and a `manifest.json` that lists
- * it. `atlas-server.full[.exe]` is a working copy: it is ignored here and is never published.
+ * The directory must carry exactly one `atlas-server[.exe]` and a `manifest.json` that lists it.
  */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
@@ -23,7 +22,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const PUBLISHED = /^atlas-server\.single(\.exe)?$/;
+const BINARY = /^atlas-server(\.exe)?$/;
 
 const valueOf = (flag) => {
   const index = process.argv.indexOf(flag);
@@ -43,15 +42,15 @@ if (!directory) fail("--directory is required, e.g. --directory src/native/win32
 const absolute = resolve(ROOT, directory);
 if (!existsSync(absolute)) fail(`the directory does not exist: ${absolute}`);
 
-const published = readdirSync(absolute).filter((name) => PUBLISHED.test(name));
-if (published.length === 0) {
+const found = readdirSync(absolute).filter((name) => BINARY.test(name));
+if (found.length === 0) {
   fail(
-    `${absolute} carries no atlas-server.single; ` +
-      "install a build of the published profile for this platform and run this check again",
+    `${absolute} carries no atlas-server; ` +
+      "install a build for this platform and run this check again",
   );
 }
-if (published.length > 1) {
-  fail(`${absolute} carries more than one published binary: ${published.join(", ")}`);
+if (found.length > 1) {
+  fail(`${absolute} carries more than one atlas-server binary: ${found.join(", ")}`);
 }
 
 const manifestPath = join(absolute, "manifest.json");
@@ -73,13 +72,10 @@ if (manifest.platform !== platform) {
   fail(`${manifestPath} is for platform ${manifest.platform}, not ${platform}`);
 }
 
-const name = published[0];
+const name = found[0];
 const entry = (manifest.files ?? []).find((item) => item?.name === name);
 if (!entry) {
   fail(`${manifestPath} does not list ${name}`);
-}
-if ((manifest.files ?? []).some((item) => /\.full(\.exe)?$/.test(item?.name ?? ""))) {
-  fail(`${manifestPath} lists a working copy; only the published binary belongs in it`);
 }
 
 const file = join(absolute, name);

@@ -67,13 +67,6 @@ omits `system` addresses the primary system: the first id in the list (the excep
 
 An unknown `mode` is treated as `prd`, so a typo can only make a system stricter.
 
-The build the package carries starts **development entries only**: when `startSystems` is `[]` the
-quality and production entries stay declared but are not started, and a list that names one is
-refused at start-up. That is a release decision, not the limit of what this code can do: the full
-build starts every entry the list names, in any mode, and may run several systems at once; it is
-simply not published. See
-[RELEASE-PROFILE.md](RELEASE-PROFILE.md) section 1.
-
 ## 3. Modes
 
 `mode` is a whitelist, not a hint. A capability the mode does not list is refused even when the
@@ -103,6 +96,23 @@ them, so it works on `dev` and `qas` and is refused on `prd` before any request 
 Releasing a transport request has its own switch, `policy.capabilities.allowReleaseTransport`, and it
 is off in every mode including `dev`. `adt_transport action=release` refuses before it reads the
 request while the switch is off, so a release only ever happens in a configuration that turned it on.
+
+Three more switches name the other irreversible actions, and they start off the same way:
+
+| Switch | Default | What it allows |
+| --- | --- | --- |
+| `allowReleaseTransport` | `false` | `adt_transport action=release` |
+| `allowDeleteTransport` | `false` | `adt_transport action=delete` (the `adt_transport_delete` tool) |
+| `allowDeletePackage` | `false` | `adt_package action=delete` (the `adt_package_delete` tool) |
+| `allowTadirDelete` | `false` | removing a `TADIR` row that is not a local `$TMP` one (`adt_tadir_sweep` with `dryRun=false`, `adt_object_delete` with `purgeOrphan`) |
+
+`allowTadirDelete` follows the split SAP itself makes. A `$TMP` row goes with its object, and a row
+of a package that records changes is only flagged deleted (`DELFLAG = 'X'`) - SAP's own delete does
+that, and the release of the request that owns it settles the row. Removing such a row as well is
+what the switch turns on. Neither path removes a row whose object still exists: the sweep and the
+purge ask the object's own storage, and the answer says so when the object is still there. A sweep
+that removes rows also asks for a second confirmation, `confirm` repeating `namePattern`; nothing
+is sent without it.
 
 Every check passes two gates in this order, and either can refuse on its own:
 
