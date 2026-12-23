@@ -2,14 +2,14 @@
   "schema": 1,
   "platform": "linux-x64",
   "version": "1.0.0",
-  "builtAt": "2026-12-22T10:29:29.991+00:00",
+  "builtAt": "2026-12-26T17:04:30.186+08:00",
   "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
   "target": "x86_64-unknown-linux-gnu",
   "files": [
     {
       "name": "atlas-server",
-      "bytes": 11923392,
-      "sha256": "926ccd0979ab1f6a55346f0954d7c022d7a8bbb6f94681071b10b38c54a7891a"
+      "bytes": 12208208,
+      "sha256": "d6390b6ce862de35dec18fc1934dcfb6d5845b7ad9d8ce83e5f6ce52e5dc3dde"
     }
   ]
 }

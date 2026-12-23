@@ -189,6 +189,10 @@ session that issued it. A stateless fetch drops `sap-contextid`, so once a state
 a context, a token fetched statelessly belongs to a different session and 8.16 answers `403` with a CSRF
 failure on every write from a cold process. The preflight therefore sends the context.
 
+Every request carries a unique `sap-adt-request-id` header (the official client generates one per
+request); a request that names its own id keeps it, and a media-type retry of the same request reuses
+the id.
+
 ### 7.3 Writes and read-back
 
 `adt_object_write` locks the object, stores the source, releases the lock and reads the stored version

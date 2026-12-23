@@ -108,8 +108,10 @@ Three more switches name the other irreversible actions, and they start off the 
 
 `allowTadirDelete` follows the split SAP itself makes. A `$TMP` row goes with its object, and a row
 of a package that records changes is only flagged deleted (`DELFLAG = 'X'`) - SAP's own delete does
-that, and the release of the request that owns it settles the row. Removing such a row as well is
-what the switch turns on. Neither path removes a row whose object still exists: the sweep and the
+that, and the release of the request that owns it settles the row. With the switch on the sweep and
+the purge try such a row too, but the organiser's own interface still refuses to delete it (`TR 024`
+- the row belongs to a package that records changes), so it stays flagged and the answer says so.
+Neither path removes a row whose object still exists: the sweep and the
 purge ask the object's own storage, and the answer says so when the object is still there. A sweep
 that removes rows also asks for a second confirmation, `confirm` repeating `namePattern`; nothing
 is sent without it.
@@ -254,6 +256,7 @@ These keys decide *where* an allowed write may land and *what it may be called*.
 | `allowedDestinations` | `[]` | Which systems this policy may be used against, matched like `writePackages`. Empty means every system the configuration declares. |
 | `allowedTransportRequests` | `["*"]` | Request ids a write may be recorded in, matched like `writePackages`. Checked when a call names a request, so an unusable request is refused before the save instead of failing halfway through. The default is the wildcard the official ADT MCP server fixes this dimension to (`ADTMCPServer.updateAllowlistConfig` writes `Set.of("*")`). |
 | `allowedNamespaces` | `["*"]` | Namespaces (`/NS/`) an object name or a namespaced package may use. `*` allows all, an exact value allows that one, and a pattern works only when it contains `/*`. `[]` also means "any", so an existing configuration is unaffected. |
+| `blockedDataSources` | `[]` | Shell-style blocklist for the source a row read addresses: the `entity` of a preview and the table a statement names. Matching ignores case, so a caller writing `kna1` is refused by `KNA1`. A match is refused with `E_POLICY` before a request is composed, so nothing is sent and no row is read. Empty by default: a configuration that says nothing blocks nothing. |
 | `requireConfirm` | `false` | When true, a destructive call has to repeat its target in `confirm`: object delete, screen delete, method delete and logpoint delete. A missing `confirm` is refused with `E_CONFIRM_REQUIRED` before anything is sent. A `confirm` that names something else is refused either way. Off by default so an existing caller that never passed the parameter keeps working. |
 
 ## 7. Journal and backups
@@ -280,12 +283,14 @@ Each line is one change; reads are not recorded. A delete that fails after its b
 with `"outcome":"error"`.
 
 ```json
-{"time":"2026-12-09T14:30:00.123Z","session":"20261209T143000123Z-1a2b3c4d","system":"s4-dev","operator":"devuser","hostUser":"devuser","tool":"adt_object_write","outcome":"ok","object":{"type":"CLAS","name":"ZCL_X"},"parameters":{"system":"s4-dev","type":"CLAS","name":"ZCL_X","source":{"omitted":true,"bytes":1234}},"durationMs":412}
+{"time":"2026-12-09T14:30:00.123Z","session":"20261209T143000123Z-1a2b3c4d","requestId":"20261209T143000123Z-1a2b3c4d-1","system":"s4-dev","operator":"devuser","hostUser":"devuser","tool":"adt_object_write","outcome":"ok","code":null,"object":{"type":"CLAS","name":"ZCL_X"},"parameters":{"system":"s4-dev","type":"CLAS","name":"ZCL_X","source":{"omitted":true,"bytes":1234}},"durationMs":412}
 ```
 
 `parameters` is the call arguments with source bodies, payloads and tokens replaced by their size;
 `object` is filled when the call names a `type` and a `name`. `operator` and `hostUser` are the local
-operating-system account.
+operating-system account. `requestId` names one changing call (the process session id and a per-call
+counter), so an answer can be matched to its line; `code` is the failure code a refused call opened
+with (`null` when the call succeeded).
 
 ### 7.1 Delete backups
 
@@ -530,6 +535,23 @@ decides what the server provides at all.
 ```
 
 A system's own `include` / `exclude` do the same per client and are checked at call time.
+
+### 10.1 `server.denyActions`
+
+`exclude` decides what this deployment provides; `server.denyActions` decides what a *caller* may
+invoke. The denied action is pruned from `action.enum` in `tools/list`, and a tool whose every
+action is denied is not listed at all: a listing that still offered the action would send the
+caller into a refusal it could have read from the schema. An entry names either a whole tool or one
+action of it:
+
+```jsonc
+"server": { "denyActions": ["adt_object_delete", "adt_transport.release"] }
+```
+
+A match is refused with `E_POLICY`, quotes the entry back and sends nothing. The comparison ignores
+case, and a `tool.action` entry leaves the tool's other actions reachable. The list is empty by
+default, and the refusal happens after the arguments are read, because a `tool.action` entry names
+the action the call would take.
 
 ## 11. `http`
 

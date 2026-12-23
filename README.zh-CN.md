@@ -26,7 +26,7 @@
 > [!IMPORTANT]
 > **每个平台一份 server，目录里的工具都在里面。**
 >
-> 安装包为 Windows、macOS、Linux 各带一份 server，启动时拉起与当前平台匹配的那一 份，工具全部由
+> 安装包为 Windows、Linux 各带一份 server，启动时拉起与当前平台匹配的那一份，工具全部由
 > 它提供，没有配置能改选。`tools/list` 只带核心集（常调用的那些工具），其余工具经 `adt_help` 查参数、
 > `adt_invoke` 调用，schema 是按需给出的答案，不再每次请求都付一遍。
 
@@ -100,8 +100,7 @@ npm link            # 把 `abap-atlas` 链到 PATH；不链也可以直接 `node
 [Releases](https://github.com/rogerix4/abap-atlas/releases) 下载 `abap-atlas-<版本>.tgz`，或者在
 checkout 里用 `npm pack` 自己打一个，再用 `npm install -g ./abap-atlas-<版本>.tgz` 装上。
 
-包是自包含的：它为 `win32-x64`、`darwin-arm64`、`darwin-x64`、`linux-x64` 各带一份 server。启动时挑与当前平台
-匹配的那一份，先校验再拉起；包里没有的平台会返回 `E_UNSUPPORTED` 并点名它找过的路径。从源码构建的方法见
+包是自包含的：它为 `win32-x64`、`linux-x64` 各带一份 server。启动时挑与当前平台匹配的那一份，先校验再拉起；包里没有的平台会返回 `E_UNSUPPORTED` 并点名它找过的路径。从源码构建的方法见
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)。
 
 ### 2.2 配置

@@ -99,8 +99,9 @@ bridge 必须先安装它才能作答。该安装需要 `write` **或** `activat
 | `allowTadirDelete` | `false` | 删掉不是本地 `$TMP` 的 `TADIR` 行（`adt_tadir_sweep` 的 `dryRun=false`、`adt_object_delete` 的 `purgeOrphan`） |
 
 `allowTadirDelete` 沿用 SAP 自己的切法：`$TMP` 的目录行随对象一起删；记录变更的包的目录行只打删除标记
-（`DELFLAG = 'X'`），SAP 自己的删除就是这样做的，行由拥有它的请求释放时结算。把这样的行也删掉，才是这个开关打开的
-事。两条路径都不会删对象还在的行：清扫与清除都问对象自己的存储，对象还在时答复会写明。会删行的清扫还要一次二次确认，
+（`DELFLAG = 'X'`），SAP 自己的删除就是这样做的，行由拥有它的请求释放时结算。打开开关时清扫与清除也会尝试
+这样的行，但组织器接口仍拒绝删除（`TR 024`：行属于记录变更的包），于是它保持已标记状态，答复会写明。
+两条路径都不会删对象还在的行：清扫与清除都问对象自己的存储，对象还在时答复会写明。会删行的清扫还要一次二次确认，
 `confirm` 重复 `namePattern`，不给就什么都不发。
 
 每次检查都按这个顺序过两道闸门，任何一道都可以单独拒绝：
@@ -234,6 +235,7 @@ mode 不允许的关键词是配置错误，会在加载配置时被拒绝并点
 | `allowedDestinations`      | `[]`                   | 本策略可以用于哪些系统，匹配方式同 `writePackages`。为空表示配置声明的每个系统。 |
 | `allowedTransportRequests` | `["*"]`                | 写入可以记入的请求 id，匹配方式同 `writePackages`。当调用点名了一个请求时检查，所以本系统不可使用的请求会在保存之前被拒绝，而不是在保存时失败。默认是通配符，也就是官方 ADT MCP server 固定此维度所用的值（`ADTMCPServer.updateAllowlistConfig` 写入 `Set.of("*")`）；在这里收窄是更严格的扩展，官方客户端会忽略该设置。 |
 | `allowedNamespaces`        | `["*"]`                | 对象名或带命名空间的包可以使用的命名空间（`/NS/`）。`*` 允许全部，精确值只允许那一个，模式只有包含 `/*` 时才生效。默认值与官方对应物同请求白名单；`[]` 也表示“任意”，所以已有配置不受影响。 |
+| `blockedDataSources`       | `[]`                   | 读数据时针对数据源的 Shell 风格黑名单：预览的 `entity` 以及语句点名的表。匹配忽略大小写，所以调用方写 `kna1` 也会被 `KNA1` 拦住。命中后在拼装请求之前以 `E_POLICY` 拒绝，不发出任何请求，也不读取任何行。默认为空：配置里不写就不拦。 |
 | `requireConfirm`           | `false`                | 为 true 时，破坏性调用必须在 `confirm` 里重复目标：对象删除、屏幕删除、方法删除与 logpoint 删除。缺少 `confirm` 会在发出任何请求之前以 `E_CONFIRM_REQUIRED` 拒绝；`confirm` 写的是别的对象同样拒绝。默认关闭，所以从不传该参数的既有调用方不受影响。 |
 
 ## 7. 审计台账与备份
@@ -257,11 +259,13 @@ mode 不允许的关键词是配置错误，会在加载配置时被拒绝并点
 每一行是一次变更（读取不记录）；备份之后删除失败时以 `"outcome":"error"` 记录。
 
 ```json
-{"time":"2026-12-09T14:30:00.123Z","session":"20261209T143000123Z-1a2b3c4d","system":"s4-dev","operator":"devuser","hostUser":"devuser","tool":"adt_object_write","outcome":"ok","object":{"type":"CLAS","name":"ZCL_X"},"parameters":{"system":"s4-dev","type":"CLAS","name":"ZCL_X","source":{"omitted":true,"bytes":1234}},"durationMs":412}
+{"time":"2026-12-09T14:30:00.123Z","session":"20261209T143000123Z-1a2b3c4d","requestId":"20261209T143000123Z-1a2b3c4d-1","system":"s4-dev","operator":"devuser","hostUser":"devuser","tool":"adt_object_write","outcome":"ok","code":null,"object":{"type":"CLAS","name":"ZCL_X"},"parameters":{"system":"s4-dev","type":"CLAS","name":"ZCL_X","source":{"omitted":true,"bytes":1234}},"durationMs":412}
 ```
 
 `parameters` 是调用参数，其中源码正文、payload 与 token 替换为大小；调用同时给出 `type` 与 `name` 时
-`object` 才会填写。`operator` 与 `hostUser` 是本地操作系统账号。
+`object` 才会填写。`operator` 与 `hostUser` 是本地操作系统账号。`requestId` 标识一次变更调用（进程
+session id 加逐调用计数器），答复可据此对上台账行；`code` 是被拒调用开头的错误码（调用成功时为
+`null`）。
 
 ### 7.1 删除备份
 
@@ -479,6 +483,16 @@ CORS 头。任何内容取决于来源的答复（包括拒绝）都会带上 `v
 ```
 
 系统内部的 `include` / `exclude` 按客户端做同样的事，并在调用时检查。
+
+### 10.1 `server.denyActions`
+
+`exclude` 决定本部署提供什么；`server.denyActions` 决定*调用方*可以调用什么。被拒的动作会从 `tools/list` 的 `action.enum` 中删去，所有动作都被拒的工具不再列出：还写着该动作的清单会把调用方送进一个它本可以从 schema 读到的拒绝。一个条目要么写整个工具名，要么写 `工具.动作`：
+
+```jsonc
+"server": { "denyActions": ["adt_object_delete", "adt_transport.release"] }
+```
+
+命中后以 `E_POLICY` 拒绝，并把命中的条目原样回报给调用方，不发出任何请求。比较忽略大小写，`tool.action` 条目不会拦该工具的其他动作。该列表默认为空；拒绝发生在参数读取之后，因为 `tool.action` 条目点名的正是调用要执行的动作。
 
 ## 11. `http`
 

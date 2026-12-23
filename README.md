@@ -11,7 +11,7 @@
 ![version](https://img.shields.io/github/package-json/v/rogerix4/abap-atlas?style=flat-square)
 ![CI](https://github.com/rogerix4/abap-atlas/actions/workflows/ci.yml/badge.svg?branch=main)
 ![CodeQL](https://github.com/rogerix4/abap-atlas/actions/workflows/codeql.yml/badge.svg?branch=main)
-![platforms](https://img.shields.io/badge/platforms-4-blue?style=flat-square)
+![platforms](https://img.shields.io/badge/platforms-2-blue?style=flat-square)
 ![MCP tools](https://img.shields.io/badge/MCP_tools-93-blue?style=flat-square)
 ![ABAP](https://img.shields.io/badge/ABAP-7.50%20to%208.16-0a7aba?style=flat-square)
 ![Node](https://img.shields.io/badge/node-%3E%3D22-brightgreen?style=flat-square)
@@ -26,7 +26,7 @@
 > [!IMPORTANT]
 > **One server per platform, and every tool the catalogue carries is in it.**
 >
-> The package carries one binary per platform (Windows, macOS and Linux) and starts the one that
+> The package carries one binary per platform (Windows and Linux) and starts the one that
 > matches. Every tool it serves comes from that binary; no configuration selects it. `tools/list`
 > carries the core set - the tools a session reaches for constantly - and every other tool is reached
 > through `adt_help` and `adt_invoke`, so a schema is an answer rather than a cost paid on every
@@ -111,9 +111,9 @@ Needs **Node 22 or newer**. Every release attaches the tarball it built: downloa
 `abap-atlas-<version>.tgz` from [Releases](https://github.com/rogerix4/abap-atlas/releases), or build
 one from the checkout with `npm pack`, and install it with `npm install -g ./abap-atlas-<version>.tgz`.
 
-The package is self-contained: it carries the server for `win32-x64`, `darwin-arm64`, `darwin-x64` and
-`linux-x64`. On start it picks the entry that matches the running platform, verifies it before
-spawning it, and a platform it does not carry answers `E_UNSUPPORTED` with what it looked for.
+The package is self-contained: it carries the server for `win32-x64` and `linux-x64`. On start it picks
+the entry that matches the running platform, verifies it before spawning it, and a platform it does
+not carry answers `E_UNSUPPORTED` with what it looked for.
 Building from source is described in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ### 2.2 Configure

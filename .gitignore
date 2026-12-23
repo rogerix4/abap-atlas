@@ -25,6 +25,8 @@ src/native/*/*
 !src/native/*/atlas-server.exe
 !src/native/*/manifest.json
 
+capability-poster.png
+
 # Build output, dependencies and per-run caches.
 /dist/
 node_modules/
