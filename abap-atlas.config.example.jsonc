@@ -288,7 +288,8 @@
     },
 
     // Hand the caller's own bearer token to SAP, so every request runs under that user's
-    // authorisations instead of a shared technical user. Needs auth.mode jwt or apiKey.
+    // authorisations instead of a shared technical user. Needs auth.mode jwt: an apiKey caller
+    // proves itself with the shared secret and carries no token to forward.
     "forwardBearer": false,
 
     // Browser access. Empty by default: the endpoint answers with the user's SAP credential, so a

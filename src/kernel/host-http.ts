@@ -5,6 +5,7 @@ import {
   validateHeaderValue,
 } from "node:http";
 import { Agent as HttpsAgent, request as httpsRequest } from "node:https";
+import type { TLSSocket } from "node:tls";
 
 const httpAgent = new HttpAgent({ keepAlive: true });
 const httpsAgent = new HttpsAgent({ keepAlive: true });
@@ -200,8 +201,14 @@ export async function sendHostHttp(
       const mark = (): void => {
         connected = true;
       };
-      if (socket.connecting) socket.once("connect", mark);
-      else mark();
+      if (!socket.connecting) {
+        mark();
+        return;
+      }
+      // For HTTPS the TCP connect precedes the TLS handshake; a certificate or handshake failure
+      // still sent no request, so only a completed TLS handshake counts as having reached the system.
+      if (url.protocol === "https:") (socket as TLSSocket).once("secureConnect", mark);
+      else socket.once("connect", mark);
     });
     const timer = setTimeout(() => {
       request.destroy(

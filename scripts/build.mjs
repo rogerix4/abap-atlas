@@ -1,13 +1,10 @@
 /**
- * Builds `dist` in place, then mirrors the non-TypeScript assets `src` holds into it.
+ * Rebuilds `dist` from scratch, then mirrors the non-TypeScript assets `src` holds into it.
  *
- * `tsc --outDir dist` overwrites what it compiles and leaves everything else alone, so a client that
- * is running never sees a missing module mid-build: the files it imports are replaced, not deleted
- * and re-created. The earlier draft compiled into `dist.tmp` and swapped the directory afterwards;
- * that kept `dist` whole but left a second tree on disk and made every build a directory rename,
- * which Windows refuses while the outgoing server still holds a file. Building in place is one step,
- * and the only cost is that a module whose source was **deleted** stays in `dist` until it is removed
- * by hand.
+ * `dist` is removed before `tsc` compiles into it, so a module whose source was deleted does not
+ * keep answering from a stale copy; a failed compile leaves the tree incomplete, which is loud,
+ * where a stale file is silent. On Windows the removal is skipped when a running process still
+ * holds a file in the tree; the asset copy then prunes entries that are no longer in `src`.
  *
  * The asset copy lives here because it has exactly one caller. `src/native` is copied, never
  * built: this script runs no cargo, and a tree without a Rust server still compiles and packages -
@@ -28,7 +25,7 @@ const DIST = join(ROOT, "dist");
 
 /** Asset directories under `src` that belong in `dist`. */
 // `native` holds the compiled server, one directory per platform: one package can carry several, and
-// the loader picks the running host's. It is copied rather than compiled, like `abap`.
+// the loader picks the running host's. It is copied rather than compiled.
 const ASSETS = ["native"];
 
 // The two trees the swap-based build used. Both are leftovers now, and a build that leaves them in

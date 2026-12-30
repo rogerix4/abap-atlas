@@ -10,7 +10,7 @@ preview.
 | Section | Diagram | Drawn from |
 | --- | --- | --- |
 | 1 | Layers and the import direction | `ARCHITECTURE.md` section 1 |
-| 2 | One write, from the gate to the read-back | `ARCHITECTURE.md` sections 2 and 7.1 |
+| 2 | One write, from the gate to the read-back | `ARCHITECTURE.md` sections 2, 7.1 and 7.3 |
 | 3 | Activation, confirmed against the inactive list | `ARCHITECTURE.md` section 2, rules 2 and 3 |
 | 4 | Routing: ADT first, the bridge last | `ARCHITECTURE.md` section 3 |
 | 5 | The bridge, installed and repaired | `ARCHITECTURE.md` sections 4.1 and 4.4 |
@@ -25,7 +25,7 @@ preview.
 
 ## 1. Layers and the import direction
 
-The host has three parts and one direction: `cli` wires `mcp` and `core`, both use `kernel`, and
+The host has three layers and one direction: `cli` wires `mcp` and `core`, both use `kernel`, and
 `kernel` imports nothing else. The native core is a separate executable the host spawns; an arrow
 inside the host is an import, the arrow to the core is a pipe. `npm run arch:gate` asserts the import
 graph.

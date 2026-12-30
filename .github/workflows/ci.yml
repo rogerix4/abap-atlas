@@ -63,7 +63,7 @@ jobs:
       - name: Verify the published file list
         run: npm pack --dry-run
 
-      # Each platform directory is a published pair: one `atlas-server.single` and the manifest that
+      # Each platform directory is a published pair: one `atlas-server[.exe]` and the manifest that
       # describes it. A clone carries what the release committed, so this checks exactly the bytes a
       # user would receive - on every run, not only when someone remembers to.
       - name: Every native platform matches its manifest

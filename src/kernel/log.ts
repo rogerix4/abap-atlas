@@ -29,12 +29,15 @@ type LogSink = (level: LogLevel, text: string) => void;
 let sink: LogSink | undefined;
 /** Lines logged before a session existed, replayed when one attaches. */
 const buffered: Array<{ level: LogLevel; text: string }> = [];
+const MAX_BUFFERED = 100;
 
 /**
  * Attaches the channel that carries a level, and replays whatever was logged before it existed.
  *
- * Called once per server instance: a stdio process has one session, an HTTP server builds one per
- * caller, and the first one to attach takes the lines logged during start-up.
+ * Called once per server instance. A stdio process has one session for its lifetime; the HTTP
+ * listener builds a stateless instance per request, so whichever session attaches first takes the
+ * lines logged during start-up. The buffer is bounded so an HTTP deployment without an initialized
+ * session does not accumulate lines for the life of the process.
  */
 export function attachLogSink(next: LogSink): void {
   sink = next;
@@ -55,7 +58,10 @@ function emit(level: LogLevel, message: string, fields?: Record<string, unknown>
     level === "info" || level === "debug" ? (fields ?? {}) : { level, ...(fields ?? {}) };
   const text = `${message}${Object.keys(carried).length > 0 ? " " + JSON.stringify(carried) : ""}`;
   if (sink) sink(level, text);
-  else if (level === "info" || level === "debug") buffered.push({ level, text });
+  else if (level === "info" || level === "debug") {
+    buffered.push({ level, text });
+    if (buffered.length > MAX_BUFFERED) buffered.shift();
+  }
   // A warning or an error goes to stderr as well: it must be readable when no client is listening
   // or when the client drops the notification.
   if (level === "error" || level === "warn") process.stderr.write(`abap-atlas ${level}: ${text}\n`);

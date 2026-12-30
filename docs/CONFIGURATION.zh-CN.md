@@ -20,7 +20,7 @@ cp abap-atlas.config.example.jsonc abap-atlas.config.jsonc
 abap-atlas doctor          # connect to every system and print its effective policy
 ```
 
-`doctor` 是检查文件最快的方式：它解析凭据、建立连接，并打印每个系统在合并之后得到的有效策略，以及台账与删除备份的根目录。
+`doctor` 是检查文件最快的方式：它解析凭据、建立连接，并打印配置路径、主系统、每个系统在合并之后得到的有效策略、该系统的台账与备份根目录，以及一行连通性结果；只要有系统失败就以非零状态退出。
 如果某一行里缺少某个 capability，说明是合并过程或 mode 把它去掉了。
 
 ## 1. 顶层键
@@ -76,6 +76,7 @@ abap-atlas doctor          # connect to every system and print its effective pol
 | `data_preview` | yes   | yes   | yes |
 | `sql`          | yes   | yes   | no    |
 | `bridge`       | yes   | yes   | yes |
+
 `sql` 默认开启，因为单靠这个开关并不能写入：一条语句可以使用哪些 DML/DDL 词由
 `policy.sqlKeywords` 决定，它在每种 mode 下都从空开始。检查先剥离字面量和注释，然后逐词比较，所以一个单独出现的
 `DELETE` 会在请求离开本进程之前被拒绝，并且答复会点出它，而名为 `delete_flag` 的列只是数据。
@@ -129,8 +130,9 @@ bridge 额外有自己的开关 `capabilities.bridge`，默认开启，且只接
 | `data_preview` | `adt_data_preview`：按名称读取表或视图的最初若干行 |
 | `sql`          | `adt_data_sql`：通过 freestyle 预览执行一条只读 `SELECT`。这是查看数据时做过滤、连接或聚合的唯一方式。默认开启；语句能说什么由下文的 `policy.sqlKeywords` 决定。 |
 
-只有五个开关，仅此而已。比这些更细的能力（写 SmartForm 布局 XML、发布 service binding）是*工具*，不想要它的部署
-就不提供它（`exclude`）。每个问题只有一个维度：`exclude` 决定本服务器能做什么，`capabilities` 决定这个*客户端*能做什么。
+这五个开关决定客户端可以做什么。第 3 节的 bridge 开关与不可逆动作开关约束更窄的界面；比这些更细的能力
+（写 SmartForm 布局 XML、发布 service binding）是*工具*。不想要某个工具的部署就不提供它（`exclude`）。
+每个问题只有一个维度：`exclude` 决定本服务器能做什么，`capabilities` 决定这个*客户端*能做什么。
 
 在 `policy` 下什么都没写的系统会得到 `read` 和 `sql`，其他什么都没有：
 `write`、`activate` 和 `data_preview` 关闭，`writePackages` 为 `["$TMP", "Z*", "Y*"]`。
@@ -236,7 +238,7 @@ mode 不允许的关键词是配置错误，会在加载配置时被拒绝并点
 | `allowedTransportRequests` | `["*"]`                | 写入可以记入的请求 id，匹配方式同 `writePackages`。当调用点名了一个请求时检查，所以本系统不可使用的请求会在保存之前被拒绝，而不是在保存时失败。默认是通配符，也就是官方 ADT MCP server 固定此维度所用的值（`ADTMCPServer.updateAllowlistConfig` 写入 `Set.of("*")`）；在这里收窄是更严格的扩展，官方客户端会忽略该设置。 |
 | `allowedNamespaces`        | `["*"]`                | 对象名或带命名空间的包可以使用的命名空间（`/NS/`）。`*` 允许全部，精确值只允许那一个，模式只有包含 `/*` 时才生效。默认值与官方对应物同请求白名单；`[]` 也表示“任意”，所以已有配置不受影响。 |
 | `blockedDataSources`       | `[]`                   | 读数据时针对数据源的 Shell 风格黑名单：预览的 `entity` 以及语句点名的表。匹配忽略大小写，所以调用方写 `kna1` 也会被 `KNA1` 拦住。命中后在拼装请求之前以 `E_POLICY` 拒绝，不发出任何请求，也不读取任何行。默认为空：配置里不写就不拦。 |
-| `requireConfirm`           | `false`                | 为 true 时，破坏性调用必须在 `confirm` 里重复目标：对象删除、屏幕删除、方法删除与 logpoint 删除。缺少 `confirm` 会在发出任何请求之前以 `E_CONFIRM_REQUIRED` 拒绝；`confirm` 写的是别的对象同样拒绝。默认关闭，所以从不传该参数的既有调用方不受影响。 |
+| `requireConfirm`           | `false`                | 为 true 时，破坏性调用必须在 `confirm` 里重复目标：对象删除、屏幕删除、方法删除与 logpoint 删除。缺少 `confirm` 会在发出任何请求之前以 `E_CONFIRMATION` 拒绝；`confirm` 写的是别的对象同样拒绝。默认关闭，所以从不传该参数的既有调用方不受影响。 |
 
 ## 7. 审计台账与备份
 
@@ -396,6 +398,8 @@ stdio 不需要以上任何一项：操作系统已经决定了谁在运行进�
 | `jwt`       | `Authorization: Bearer <RS256 JWT>`                 | 用签发者的 JWKS 校验签名，外加 `exp`、`iss`、`aud` 和必需的 scope。JWKS 会被缓存，并在令牌点出一个未知 `kid` 时重新拉取一次，这正是密钥轮换的样子 |
 
 使用 `forwardBearer: true` 时，调用者的令牌被交给 SAP，所以每次调用都以该用户的 SAP 授权运行，而不是一个共享技术用户。
+令牌来自 `auth.mode: jwt`（或 `none` 的 loopback 监听器上调用方自带的 bearer）；`apiKey` 调用方用共享机密认证，
+没有令牌可转发。
 这就是“一个什么都能干的共享 agent 账号”与“每个人都只看到自己 SAP 用户能看到的东西”之间的差别。
 转发的令牌有自己的 `Atlas`，因为 cookie、CSRF 令牌和锁都属于某一个身份。按令牌缓存的 native 进程是有界的：
 最多保留 16 个空闲实例，令牌刷新后新增条目时最旧的空闲实例会被退休；有请求在途的实例不会被退休。
@@ -420,14 +424,25 @@ stdio 不需要以上任何一项：操作系统已经决定了谁在运行进�
 }
 ```
 
-`GET /health` 无需认证即可回答 `{"ok":true,...}`，所以负载均衡器可以探测监听器。其他一切请求都经过 MCP 处理器。
+`GET /health` 无需认证即可回答 `{"ok":true,...}`，所以负载均衡器可以探测监听器。
+`GET /.well-known/oauth-protected-resource` 为监听器提供 RFC 9728 元数据；401 响应带
+`WWW-Authenticate: Bearer realm="abap-atlas", resource_metadata="<origin>/.well-known/oauth-protected-resource"`。
+`apiKey` 不是 OAuth 流程：客户端必须显式发送 `Authorization: Bearer` 或 `x-api-key` 头。每条其他请求都经过 MCP 处理器。
+
+服务器面向 MCP 协议 **2025-06-18**（并回退支持 2025-03-26 与 2024-11-05）。后续协议版本的按请求 `_meta`、
+`resultType`、`ttlMs` 与 `cacheScope` 尚未实现，三个 list 能力都声明 `listChanged: false`。
+
+MCP 日志通知（`notifications/message`）在 stdio 会话上投递。HTTP 监听器通过无状态传输服务每个请求，
+所以警告与错误行同时写到 stderr，信息行不会以流的方式发给 HTTP 客户端。
 
 `output.format` 决定应答文本的呈现方式；没有任何工具接受 `format` 参数：调用方传了也会被忽略。
-concise 应答带两条通道：`content[].text` 是精简自包含摘要，`structuredContent` 是完整 JSON 文档，
-仅在序列化后不超过 16,000 字节时附带。读工具还接受 `responseFormat: "concise" | "detailed"`
-（默认 `concise`）；`detailed` 把完整文档放进 `content[].text` 并不再附带重复的 `structuredContent`，
-写工具默认即如此。`output.maxBytes` 设定单条答复预算（默认 96000），超限时带 `truncated: true`
-与指向缩小查询参数的 `nextAction`。
+每个应答都携带 `structuredContent`，它是符合工具 `outputSchema` 的 JSON 对象，因为严格校验的 MCP
+宿主会拒绝缺少它的结果。concise 应答在 `content[].text` 给精简自包含摘要，`structuredContent` 放
+完整 JSON 文档（预算为 `output.maxBytes` 的一半）。读工具还接受
+`responseFormat: "concise" | "detailed"`（默认 `concise`）；`detailed` 与写工具的默认行为都会把完整
+文档同时放进 `content[].text`。`output.maxBytes` 设定单条答复预算（默认 96000），超限时带
+`truncated: true` 与指向缩小查询参数的 `nextAction`。`isError` 应答也在 `structuredContent` 中
+携带同一错误信封。
 
 ```jsonc
 "server": {
@@ -445,7 +460,7 @@ concise 应答带两条通道：`content[].text` 是精简自包含摘要，`str
 `x-forwarded-proto: https` 的代理）时会加上 `strict-transport-security`；浏览器在纯 HTTP 上会忽略 HSTS，
 所以在那里发送它没有任何收益。
 
-有两个请求在到达工具之前就会被拒绝：
+有三个请求在到达工具之前就会被拒绝：
 
 - **来自不允许来源的浏览器请求。** 浏览器在跨源 `POST` 上都会发送 `Origin`，
   而即使 CORS 阻止该页面读取答复，工具调用仍然会改变 SAP 系统。没有 `cors.allowedOrigins` 时，
@@ -475,8 +490,7 @@ CORS 头。任何内容取决于来源的答复（包括拒绝）都会带上 `v
 ## 10. 排除工具
 
 `exclude` 从部署中移除一个工具：命中项不会被注册，因此不会出现在
-`tools/list` 中，也无法被调用（直接调用与经 `adt_invoke` 调用都拒绝）。要让它回来，只需删掉那一行。这里是决定服务器到底提供什么的唯一地方：
-本 landscape 不使用的技术，或这里没人应该调用的操作，只要不在这里点名，就永远不会到达 agent。
+`tools/list` 中，也无法被调用（直接调用与经 `adt_invoke` 调用都拒绝）。这里是决定服务器到底提供什么的唯一地方。
 
 ```jsonc
 "exclude": ["adt_smartform", "adt_screen"]
@@ -520,13 +534,12 @@ CORS 头。任何内容取决于来源的答复（包括拒绝）都会带上 `v
 长超时用于那些不是单次读取的调用：激活要等待生成的对象，ATC 运行要等待它的 worklist，生成的报表要等待报表本身。
 超时是失败而不是重试：`E_TIMEOUT` 说明请求在预算内没有答复，重发一个可能还在系统里跑的长请求只会把等待翻倍。
 
-数据预览另有自己的预算（90 s），不走长超时：它的答复通常在一秒内，一次实测却在长超时里静默到五分钟，
-那与“卡死”看不出区别。
+数据预览有自己的预算，即 `preview.timeoutMs`（默认 120 s），不走长超时。
 
 **每次工具调用的上限**由环境变量 `ABAP_ATLAS_TOOL_TIMEOUT_MS` 控制，默认 360000（6 分钟），`0` 表示关闭。
 一个处理函数可能发好几个请求，每个都有自己的预算，所以单靠每请求预算给不出上限。到了上限，答复就是
 `E_TIMEOUT`，并写明**请求可能仍在系统里运行**：写操作要读回确认，读操作要收窄（更小的 `maxResults`、加 `filter`、少给对象），
-或调大这个变量。
+或调大这个变量。负数或非数字值回落到默认值。
 
 `maxConcurrency` 和 `rateLimit` 保护两件不同的事。并发防止一个服务器占用的工作进程超过它所通信的客户端能腾出的数量。
 速率防止一个遍历成千上万对象的循环连续不断地跑：ABAP 前面的网关在系统真正繁忙之前很久就会回答 `429`，
@@ -568,7 +581,8 @@ CORS 头。任何内容取决于来源的答复（包括拒绝）都会带上 `v
 
 bridge 为某个 release 上 ADT 不提供的界面提供服务（屏幕、SmartForm、文本池、
 应用程序日志消息、collection 缺失时的 DDIC 维护），方式是每个区域一个 remote-enabled 函数模块，
-位于 `$TMP` 函数组 `ZBC_ATLAS_BRIDGE` 中，经 `/sap/bc/soap/rfc` 调用（见 [README.zh-CN.md](../README.zh-CN.md) 的 bridge 一节）。
+位于 `$TMP` 函数组 `ZBC_ATLAS_BRIDGE` 中，经 `/sap/bc/soap/rfc` 调用（见
+[架构第 4 节](ARCHITECTURE.zh-CN.md#4-bridge)）。
 
 它没有可配置项。函数组、它的 top include 和其中的模块名都由服务端给定，每次调用也不创建那种形状的
 对象，所以既没有要清理的，也没有要调大小的。

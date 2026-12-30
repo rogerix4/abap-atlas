@@ -134,13 +134,14 @@ keeps its catalogue record, its restrictions and its validation, is documented o
 refused with `E_UNKNOWN`, which names `adt_invoke` and the discovery calls.
 
 Tools declare `annotations` (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) and
-an `outputSchema`. A concise answer carries two channels: `content[].text` is a compact, self-contained
-summary and `structuredContent` is the full JSON document, attached while it stays within 16,000
-bytes. A read tool accepts `responseFormat: "concise" | "detailed"` (default `concise`); `detailed`,
-and every write tool by default, keeps the full document in `content[].text` and omits the duplicate
-`structuredContent`. `server.output.format` decides whether the text is JSON or Markdown, and
-`server.output.maxBytes` (default 96000) bounds one answer with `truncated` and a `nextAction`. No
-tool accepts a `format` argument.
+an `outputSchema`. Every answer carries `structuredContent`, an object matching that schema, because a
+strict MCP host rejects a result for such a tool without it. A concise answer keeps `content[].text` as
+a compact, self-contained summary while `structuredContent` is the full JSON document (bounded to half
+of `output.maxBytes`); a read tool accepts `responseFormat: "concise" | "detailed"` (default
+`concise`), and `detailed` (the default for writes) also puts the full document in `content[].text`.
+`server.output.format` decides whether the text is JSON or Markdown, and `server.output.maxBytes`
+(default 96000) bounds each channel with `truncated` and a `nextAction`; an `isError` answer carries
+the error envelope as `structuredContent`. No tool accepts a `format` argument.
 
 ### 5.1 Resources and prompts
 
@@ -219,18 +220,35 @@ A refusal is `{ok: false, code, message, nextAction?, details?}`. `message` is o
 belongs in `nextAction`; a handler that knows none leaves it to the table that holds one per code.
 
 The code is decided where the condition is checked, never read out of the sentence afterwards: SAP's
-text arrives in the client's logon language. The boundary takes the first `E_...` token the sentence
-carries and reads no words. The host's own failures are named in the closed union in
-`src/kernel/errors.ts` first; the codes a tool answer can carry come from their producer in the Rust
-server:
+text arrives in the client's logon language. The answer boundary takes the leading `E_...` code a
+producer wrote, whatever it is; a code named later in a sentence is read only when the boundary's
+closed list contains it, and text that names no code answers `E_TOOL_ERROR`. The host's own failures
+are declared in the closed union in `src/kernel/errors.ts`; the codes a native answer can carry are
+the strings its handlers write.
+
+The table groups the codes the current source writes by where they are decided; it is a map, not the
+definition of the vocabulary. The complete lists are the `ErrorCode` union in `src/kernel/errors.ts`
+and, in the private core repository, `KNOWN_CODES` and the `ErrorCode` variants in
+`crates/atlas-server/src/serve.rs` together with the handler literals under `crates/atlas-server/src/`
+and `crates/atlas-core/src/`. A code declared in a list that no handler writes today cannot be the
+`code` of an answer: the host union still names codes no host path constructs (for example
+`E_TRANSPORT_FORBIDDEN`, `E_VERIFY_MISMATCH` and `E_BRIDGE_STALE`), and `KNOWN_CODES` recognises
+tokens no handler writes today (`E_TRANSPORT_LOCKED`, `E_TRANSPORT_ORPHAN`, `E_DUMP_NOT_FOUND`,
+`E_INVALID_KEY`, `E_UNKNOWN_OPERATION`); the bridge's dump and unknown-operation paths translate
+`E_DUMP_NOT_FOUND`, `E_INVALID_KEY` and `E_UNKNOWN_OPERATION` to `E_NOT_FOUND` and `E_BRIDGE` before
+the answer is built.
 
 | where the code is decided | codes |
 | --- | --- |
 | the call's own shape | `E_ARGUMENTS`, `E_INVALID_ARGUMENT`, `E_CONFIRMATION`, `E_UNKNOWN_SYSTEM`, `E_UNKNOWN` |
-| this deployment's policy | `E_POLICY`, `E_CAPABILITY_DISABLED`, `E_CAPABILITY_MISSING`, `E_MODE_FORBIDDEN`, `E_OBJECT_FORBIDDEN`, `E_PACKAGE_FORBIDDEN`, `E_NAMESPACE_FORBIDDEN`, `E_TRANSPORT_REQUIRED`, `E_TRANSPORT_CONSENT`, `E_LOCKED` |
-| the ABAP system's answer | `E_SAP`, `E_REMOTE`, `E_AUTH`, `E_AUTH_NEEDED`, `E_AUTH_REJECTED`, `E_NOT_FOUND`, `E_NOT_ADVERTISED`, `E_SQL_REFUSED`, `E_SQL_UNSUPPORTED`, `E_PAYLOAD`, `E_BRIDGE`, `E_ACTIVATION`, `E_UNSUPPORTED`, `E_SESSION`, `E_CSRF`, `E_RATE_LIMITED` |
+| the call's lifecycle or this server's own state | `E_CANCELLED`, `E_SESSION_BUSY`, `E_IO` |
+| this deployment's policy | `E_POLICY`, `E_CAPABILITY_DISABLED`, `E_CAPABILITY_MISSING`, `E_MODE_FORBIDDEN`, `E_OBJECT_FORBIDDEN`, `E_PACKAGE_FORBIDDEN`, `E_NAMESPACE_FORBIDDEN`, `E_DESTINATION_FORBIDDEN` |
+| the object lock | `E_LOCKED` |
+| the transport organiser | `E_TRANSPORT_REQUIRED`, `E_TRANSPORT_CONSENT`, `E_TRANSPORT_RELEASED`, `E_TRANSPORT_TASK`, `E_TRANSPORT_CHECK`, `E_SOLMAN` |
+| the ABAP system's answer | `E_SAP`, `E_REMOTE`, `E_AUTH`, `E_AUTH_NEEDED`, `E_AUTH_REJECTED`, `E_NOT_FOUND`, `E_NOT_ADVERTISED`, `E_SQL_REFUSED`, `E_SQL_UNSUPPORTED`, `E_PAYLOAD`, `E_BRIDGE`, `E_ACTIVATION`, `E_UNSUPPORTED`, `E_NOT_EDITABLE`, `E_SESSION`, `E_CSRF`, `E_RATE_LIMITED` |
 | the outbound transport | `E_NETWORK`, `E_TIMEOUT` |
-| loading the configuration | `E_CONFIG`, `E_NOT_FOUND`, `E_POLICY`, `E_UNKNOWN_SYSTEM` |
+| loading the configuration | `E_CONFIG`, `E_NOT_FOUND`, `E_UNKNOWN_SYSTEM`, `E_INVALID_ARGUMENT`, `E_AUTH` |
+| the answer boundary | `E_TOOL_ERROR`, `E_INTERNAL` |
 
 `E_SAP` means the ABAP system answered an error, and SAP's own text and message number stay verbatim in
 `message` and `details`. A refusal the release itself answered is coded by its status: `401` and `403`
@@ -240,10 +258,10 @@ message that quotes another refusal keeps only the quoted sentence's first line,
 what ends the text. `E_TOOL_ERROR` is the boundary's fallback and means a refusal whose producer named
 no code.
 
-`E_INTERNAL` is the one code this host assigns itself: a plain JavaScript error escaped the tool
-boundary, so it is a defect here, not a system answer. A bare `throw new Error` is allowed only where
-the boundary converts it, with an `// internal-invariant: <why>` line above it; the error-contract gate
-reports a missing marker.
+`E_INTERNAL` means a defect in this server, not a system answer: the host assigns it to a plain
+JavaScript error that escaped the tool boundary, and the native server to an internal answer that did
+not have the shape its own caller expected. A bare `throw new Error` is allowed only where the
+boundary converts it, with an `// internal-invariant: <why>` line above it.
 
 ### 7.7 Observability
 
@@ -254,8 +272,9 @@ kept, and a parseable fragment is noted as truncated; what cannot be parsed is r
 fragment. The log is in memory, keeps the last 5000 exchanges (`http.traceSize`) and starts empty;
 `ring` reports what it holds and why an answer is empty.
 
-`doctor` prints the configuration path, the effective policy of each system, the journal and backup
-roots and a connectivity summary, then releases the locks this process holds.
+`doctor` prints the configuration path, the primary system, the effective policy of each system, the
+journal and backup roots of each system and a connectivity line (or the error code that failed it),
+then releases the locks this process holds.
 
 ### 7.8 Proving a delete
 

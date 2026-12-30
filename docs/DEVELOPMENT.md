@@ -49,8 +49,8 @@ What a change has to update here is the part a user reads and the part that is v
 
 1. **The published artefact.** Replace `src/native/<platform>/` with a build of the core server
    and commit it with the change; `scripts/manifest.mjs` proves the pair matches. A platform
-   directory that is missing makes the host answer `E_UNSUPPORTED` on that platform rather than fail
-   at start-up, so an incomplete set is visible but not fatal.
+   directory that is missing makes the host fail at start-up, naming the platform it could not find,
+   so an incomplete set is visible before a client is accepted.
 2. **The documentation of what a user sees**: `README.md`, the capability matrix in
    `docs/CAPABILITY.md` (and its zh-CN pair), and a key in `docs/CONFIGURATION.md` when the
    capability adds one. `npm run audit:capability` reads that matrix against the catalogue of a
@@ -58,8 +58,8 @@ What a change has to update here is the part a user reads and the part that is v
    checkout, or `--catalog` to name another): a tool that is gone, an `action=` the tool before it
    does not serve, a row that lost a column and a row present in one language only are all refused
    there; none of them turns the Markdown gate red.
-3. **The repository instructions** an agent reads: `AGENTS.md`, and the pointer files listed in
-   section 4 when a new client needs one.
+3. **The repository instructions** an agent reads: `AGENTS.md`, the repository's only agent
+   instruction file.
 
 `npm run verify` (typecheck, architecture gate, Markdown gate) is the gate every change passes
 before it is committed.
@@ -146,19 +146,11 @@ the package.
 
 ## 4. Agent files in this repository
 
-Every file below points at `AGENTS.md`; none of them repeats a rule.
+`AGENTS.md` is the repository's only agent instruction file; every agent client reads it.
 
 | File | Used by |
 | --- | --- |
-| `AGENTS.md` | Codex, Cursor, Zed, Jules and any tool that reads the AGENTS convention |
-| `CLAUDE.md` | Claude Code |
-| `GEMINI.md` | Gemini CLI |
-| `.github/copilot-instructions.md` | GitHub Copilot in VS Code |
-| `.github/instructions/abap-atlas.instructions.md` | VS Code Copilot custom instructions |
-| `.cursor/rules/abap-atlas.mdc` | Cursor project rules |
-| `.windsurfrules` | Windsurf |
-| `.clinerules/abap-atlas.md` | Cline |
-| `CONVENTIONS.md` | Aider |
+| `AGENTS.md` | every agent client: Codex, Claude Code, Gemini CLI, Cursor, Windsurf, Cline, Aider, GitHub Copilot, Zed, Jules and any tool that reads the AGENTS convention |
 
 ## 5. Writing documentation
 

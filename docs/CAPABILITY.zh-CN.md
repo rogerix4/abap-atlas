@@ -29,7 +29,7 @@ ABAP 7.50 与 8.16 上是否可用。
 | 值 | 含义 |
 | --- | --- |
 | `ADT` | 调用 SAP 的 ADT 集合，路径与媒体类型由该系统的 discovery 文档给出 |
-| `MCP` | 本服务器自己实现的一层：工具经 `tools/list` 与 `adt_help` 暴露，由 `tools/call` 与 `adt_invoke` 执行；concise 答复在 `content[].text` 给自包含摘要，完整 JSON 文档不超过 16,000 字节时另附 `structuredContent`；读工具接受 `responseFormat` 取 `concise` 或 `detailed`；另注册资源模板与提示模板 |
+| `MCP` | 本服务器自己实现的一层：工具经 `tools/list` 与 `adt_help` 暴露，由 `tools/call` 与 `adt_invoke` 执行；每个应答都携带符合工具 `outputSchema` 的 `structuredContent` 对象；concise 答复在 `content[].text` 给自包含摘要，`structuredContent` 为完整 JSON 文档（预算为 `output.maxBytes` 的一半）；读工具接受 `responseFormat` 取 `concise` 或 `detailed`，`detailed`（写工具默认）同时把完整文档放进 `content[].text`；另注册资源模板与提示模板 |
 | `Bridge` | 由 ABAP 代码执行 ADT 没有提供资源的事。只有 `Bridge` 的行表示这项能力在所有版本都没有 ADT 资源（dynpro、CUA、SmartForm、事务码），版本格按此写 `ADT ➖ / Bridge ✅` |
 | `ADT+MCP` | 由两层协同完成：ADT 执行操作，服务器补充校验、投影或策略 |
 | `ADT+Bridge` | 该能力在公布了资源的版本走 ADT，在没有资源的版本走 bridge，因此一行跨两层，版本格说明当次是哪一层作答 |
@@ -165,7 +165,7 @@ ABAP 7.50 与 8.16 上是否可用。
 - **A22**（`adt_edit_review` `action=list`, `action=keep`, `action=undo`, `action=diff_get`）：`list` 列出经 `adt_object_write` 写入时记下的源码与状态，`id` 带系统、类型、名字与时间戳；`diff_get` 与当前工作区逐行比对，`undo` 写回（默认 `activate: true`），`keep` 只标记。
 - **A23**（`adt_workspace` `action=status_get`, `action=diff_get`, `action=list`, `adt_workspace_write` `action=pin`, `adt_workspace_delete` `action=drop`）：`pin` 存快照；`status_get` 给 `changed`；`diff_get` 给逐行片段。
 - **A24**（`adt_object_delete`）：每个改动类调用向本地 JSONL 台账追加一条（会话、requestId、系统、操作者、工具、结果、code、对象、脱敏参数），源码只记 `{omitted, bytes}`；删除前另存备份；`backup.status` 给 `complete`、`dictionary`、`absent`、`skipped` 或 `error`。
-- **A25**：`server.output.format`、`responseFormat`（读默认 `concise`，写默认 `detailed`）、`server.output.maxBytes`；concise 在 `content[].text` 给摘要，完整文档不超过 16,000 字节时另附 `structuredContent`；超限时带 `truncated` 与 `nextAction`。
+- **A25**：`server.output.format`、`responseFormat`（读默认 `concise`，写默认 `detailed`）、`server.output.maxBytes`；每个应答都携带符合 `outputSchema` 的 `structuredContent` 对象；concise 在 `content[].text` 给摘要，`structuredContent` 为完整文档（预算为 `output.maxBytes` 的一半），`isError` 也在 `structuredContent` 中给出错误信封；超限时带 `truncated` 与 `nextAction`。
 - **A26**（读写拆分）：混合读写的工具把只读 action 留在原名下，写与删的 action 放进 `<tool>_write` / `<tool>_delete`（例如 `adt_package`、`adt_package_write`、`adt_package_delete`）；向基工具发送写 action 以 `E_ARGUMENTS` 拒绝并列出只读 action。
 - **A27**（协议与可观测性）：目标为 MCP **2025-06-18**，三个 `listChanged` 均为 false；`adt_http_log` 的正文预览在裁剪前脱敏，每条记录带 `requestId`；明文登录 token 不出现在 `content[].text`。
 
@@ -720,35 +720,81 @@ ABAP 7.50 与 8.16 上是否可用。
 
 ## 14. 专题：预览语句的口径与改写
 
-`adt_data_sql` 与 `adt_data_preview` 带 `filter` 的那条路走同一套语句校验与改写。
+`adt_data_sql` 与 `adt_data_preview` 带 `filter` 的路径都先尝试 `/sap/bc/adt/datapreview/freestyle`。
+什么能到达该端点由请求之前的同一次判定决定；freestyle 的拒绝会在 `POST /datapreview/ddic` 上以一条
+完整 `SELECT` 重试；release 对两者各自怎么处理，是本章其余部分的内容。
 
-### 14.1 接受的形状
+### 14.1 后端差异
 
-一条只读 `SELECT`：裸 `SELECT <columns> FROM <entity>` 走实体路由（`route: ddic`），带子句的语句走自由式
-路由；`;`、非 `SELECT`/`WITH` 开头、`policy.sqlKeywords` 未启用的写动词与表别名在发出前拒绝，`details.rule`
-指出是哪条规则。`adt_data_preview` 带 `filter` 时拼出 `SELECT <columns> FROM <entity> WHERE <filter>`，走同一套
-规则，答复在 `statement` 里给出拼出的语句；只给 `columns` 不给 `filter` 时仍走实体路由。
+- 实体路由（`POST /datapreview/ddic`）接收实体名并执行普通 SQL；客户端总是在正文里发送完整语句。官方
+  `DPQueryExecutor` 总是 POST 它的查询，对该模板发 GET 在两个 release 上都答 `400 table/view not found`
+  且实体为空（实测）；不带 `filter` 的 `adt_data_preview` 发送 `SELECT * FROM <entity>` 取表或视图的前几行，
+  `adt_data_sql` 对裸 `SELECT <columns> FROM <entity>` 走同一条路由，并在本地投影所请求的列（带同样的
+  select-list 字典修正）。完整 `SELECT` 正文也是 freestyle 拒绝后的回退，答 `route: ddic-statement`；
+  255 字符的 freestyle 单行限制属于 freestyle 路由，不属于这条。
+- freestyle 路由只接受一条语句。有些 release 用 Web Dynpro 数据预览来服务它，该后端只执行选择列表由
+  字段名组成的聚合语句，并且**在换行处结束语句**；在 7.50 上实测，`OBJ_NAME` + 换行 + `LIKE` 到达时
+  变成 `OBJ_NAMELIKE`，两行正文会答第二行的语法错误。abap-atlas 不为该后端改写语句：裸 `SELECT` 改走
+  实体路由，带子句的语句则在同一个实体路由上以一条完整 `SELECT` 重试。该节点上的语句是一行、最多
+  255 字符（`ABAP_MAX_CHAR_COUNT`），更长的语句根本无法运行：答 `E_SQL_UNSUPPORTED`，不是解析错误。
+- `rowNumber` 是上限：服务会多答一行，答复按上限截断。
 
-### 14.2 `rewritten` 里的改写
+### 14.2 客户端应用的规则
+
+`assertReadOnlySelect` 在发出任何内容之前运行。`details.gate` 为 `abap-atlas:sql`，`details.rule`
+点名拒绝的规则：
+
+| `rule` | 何时拒绝 |
+| --- | --- |
+| `empty` | 剥离字面量与注释后不再有代码 |
+| `single-statement` | `;` 出现在除语句末尾之外的任何位置（末尾的 `;` 先被移除） |
+| `sqlKeywords` | 该系统未启用的 DML/DDL 词作为整词出现 |
+| `preview-write` | 预览路由上出现同样的词，任何配置都不允许 |
+| `statement-shape` | 第一个词既不是 `SELECT` 也不是 `WITH`，也不是已启用的 DML/DDL 动词 |
+| `order-desc` | `ORDER BY ... DESC`，预览解析器会拒绝它并把位置指向语句末尾 |
+| `table-alias` | `FROM` 或 `JOIN` 给表起了别名，网关会答 "only one SELECT statement is allowed" |
+
+匹配会识别字面量并按词边界判断，所以 `SELECT ';' FROM T000` 与名为 `created` 的列通过，而 `delete_flag`
+不会被当作动词。拒绝会点名规则、触发它的词或片段，并说明没有发送任何内容。
+
+### 14.3 边界
+
+只有在改写可证明时才改写语句。否则按原样发出，或拒绝。代价最小、最忠实的修补先运行，release 接受的
+候选即结束搜索。
 
 | 改写 | 生效条件 |
 | --- | --- |
-| `semicolon` | 末尾一个 `;`（其后只有空白或注释）；别处的 `;` 仍被拒 |
-| `into` | 调用方自带的 `INTO` 目标，连同目标一起摘掉 |
-| `up-to` | `UP TO n ROWS`，`n` 变成实际 `rowNumber`，只收窄上限 |
-| `paren` | 全角括号、函数名与括号之间的空白、括号紧贴名字 |
-| `select-list` / `select-list-entity` | 实体没有的投影列名换为最接近的列、去掉，或改用实体的全部列 |
+| `semicolon` | 末尾一个 `;`（其后只有空白或注释）。别处的 `;` 仍触发 `single-statement` |
+| `into` | 调用方自带的 `INTO` 目标：服务把语句包进 `INTO TABLE @DATA(...)`，所以粘贴的 Open SQL 语句不带这个修补会被拒。`FROM` 之前的 `INTO` 与目标被移除并保留 `FROM`；`FROM` 之后的剩余语句就是目标 |
+| `up-to` | `UP TO n ROWS`。7.50 把 `UP TO` 读作名称列表的一部分（`... GROUP BY MANDT UP TO 5 ROWS` 答 *"the elements in the GROUP BY list must be separated using commas"*），所以该子句被移除，`n` 成为实际的 `rowNumber`；它收窄上限，绝不放宽 |
+| `paren` | 预览的词法分析器无法按原样读取括号：全角括号、函数名与括号之间的空白，或括号紧贴名字。每个 release 都运行，且绝不改名 |
+| `select-list` / `select-list-entity` | 实体没有的投影名被字典里最接近的列（80% 或更高）替换、被去掉，或者当什么都不存在时用实体自己的列填充投影 |
 
-`rewritten` 只在语句真的被改过时出现，数组按应用顺序给每项修补，`note` 说明改了什么；试过多个候选时带
-`attempts` 与每个候选的状态，`rowNumber` 是实际用的上限。
+不改写、并以系统自己的拒绝或 `E_SQL_UNSUPPORTED` 作答的：聚合（`COUNT`、`SUM`、`MIN`、`MAX`、`AVG`
+等）、`WITH`、`ORDER BY ... DESC`、表别名、连接、子查询、`UNION`、`FOR ALL ENTRIES`、`HAVING`，以及
+放不进后端嵌入的单行 255 字符的任何语句。
 
-### 14.3 拒绝的形状
+`TOP n` 也不改写：ABAP Open SQL 没有 `TOP`，所以写它的语句在请求之前以 `E_ARGUMENTS` 作答，拒绝里
+点名承载行数上限的 `rowNumber` 参数。
 
-聚合（`COUNT`、`SUM`、`MIN`、`MAX`、`AVG` 等）、`WITH`、`ORDER BY ... DESC`、表别名、连接、子查询、`UNION`、
-`FOR ALL ENTRIES`、`HAVING`，以及放不进单行 255 字符的语句，都答 `E_SQL_UNSUPPORTED`，拒绝里列出试过的
-候选，并指出出路（用 `adt_data_preview` 读表或收窄列名）。
+### 14.4 括号与空白
 
-### 14.4 行数
+在 7.50 的 freestyle 预览上实测：`WHERE (MANDT = '100')` 被拒（`')' is required`），而
+`WHERE ( MANDT = '100')` 能运行；`COUNT(*)` 能运行，而 `COUNT (*)` 被拒（`"(*)" is not allowed`）；
+全角括号被读作名字的一部分。因此词法分析器把 `(NAME` 与 `NAME (` 各当作一个词元，修补是撤销这一点的
+最小改动：全角括号变成 ASCII 一对，紧贴名字的左括号后插入一个空白，函数名与括号之间的空白被移除。
+关键字在括号前保留空白，因为 `WHERE (` 是调用方写下的形式，也是能运行的形式。条件里的运算符、名字与
+空白都不移动，所以修补后的语句仍是调用方写的那个意思。
 
-`rowNumber` 是上限：服务会多答一行，答复按上限截断。写 `TOP n`（含 `TOP (n)`、`SELECT DISTINCT TOP n`）
-的语句在任何请求之前以 `E_ARGUMENTS` 拒绝，拒绝里点名 `rowNumber`。
+### 14.5 同一套规则的其他位置
+
+- `rewritten` 恰好出现在实际发出的语句与送来的语句不同时，`note` 说明改了什么；数组按应用顺序给每项
+  修补命名（`semicolon`、`into`、`up-to`、`paren`、`select-list`、`select-list-entity`）。试过多个候选时，
+  `attempts` 列出每个候选与 release 作答的状态（`original`、`select-list`、...），`rowNumber` 是实际
+  使用的上限。拒绝会在自己的句子里列出这些尝试。
+- **`E_SQL_UNSUPPORTED`** 是语句无论语法如何该 release 都无法运行时的拒绝：聚合、`WITH`，或宽于它嵌入
+  的单行的语句。拒绝会点名限制与出路（用 `adt_data_preview` 读表或收窄列名）。
+- 带 `filter` 的 `adt_data_preview` 拼出 `SELECT <columns> FROM <entity> WHERE <filter>`，走同一套修补与
+  同一道闸门，所以那里的拒绝带同样的 `rule` 名；它的答复在 `statement` 下给出拼出的语句，freestyle 拒绝
+  会回退到 `route: ddic-statement`。只给 `columns` 不给 `filter` 时留在实体路由：答复在这里投影到所请求
+  的列。

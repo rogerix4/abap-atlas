@@ -118,12 +118,13 @@ fault 原文，指向该用户此刻在 ST22 的转储。
 直接用折叠工具自己的名字调用会被 `E_UNKNOWN` 拒绝，并把 `adt_invoke` 与发现调用点名出来。
 
 工具声明 `annotations`（`readOnlyHint`、`destructiveHint`、`idempotentHint`、`openWorldHint`）与
-`outputSchema`。concise 应答携带两条通道：`content[].text` 是紧凑自包含的摘要，`structuredContent`
-是完整 JSON 文档，仅在序列化后不超过 16,000 字节时附带。读工具接受
-`responseFormat: "concise" | "detailed"`（默认 `concise`）；`detailed` 与所有写工具默认把完整文档放进
-`content[].text`，不再重复 `structuredContent`。`server.output.format` 决定文本是 JSON 还是
-Markdown，`server.output.maxBytes`（默认 96000）限制单条应答并带 `truncated` 与 `nextAction`。没有
-工具接受 `format` 参数。
+`outputSchema`。每个应答都携带符合该 schema 的 `structuredContent` 对象，因为严格校验的 MCP
+宿主会拒绝缺少它的结果。concise 应答在 `content[].text` 给紧凑自包含摘要，`structuredContent`
+为完整 JSON 文档（预算为 `output.maxBytes` 的一半）；读工具接受
+`responseFormat: "concise" | "detailed"`（默认 `concise`），`detailed`（写工具的默认）同时把完整
+文档放进 `content[].text`。`server.output.format` 决定文本是 JSON 还是 Markdown，
+`server.output.maxBytes`（默认 96000）限制每个通道并在超限时带 `truncated` 与 `nextAction`；
+`isError` 应答在 `structuredContent` 中携带错误信封。没有工具接受 `format` 参数。
 
 ### 5.1 资源与 prompt
 
@@ -170,6 +171,7 @@ scheme 是 `adt-atlas` 而不是 `adt`：SAP 自己的 ADT 服务器用 `adt://`
 的每次写入回答 `403` 与 CSRF 校验失败。因此预检会发送上下文。
 每个请求都带一个唯一的 `sap-adt-request-id` 头（官方客户端为每个请求生成一个）；请求自带该头时保留它，
 同一请求的媒体类型重试复用同一个 id。
+
 ### 7.3 写入与回读
 
 `adt_object_write` 加锁、写入源码、释放锁，再回读存储的版本。答复带 `verified`、`sha256Sent` 与
@@ -192,17 +194,31 @@ scheme 是 `adt-atlas` 而不是 `adt`：SAP 自己的 ADT 服务器用 `adt://`
 一次拒绝的形状是 `{ok: false, code, message, nextAction?, details?}`。`message` 只有一行，补救动作放在
 `nextAction`；不知道补救的处理器就留给“每个码一句”的那张表。
 
-码在检查条件的地方定下，事后绝不从句子里读出来：SAP 的文本按客户端登录语言返回。边界只取句子里的
-第一个 `E_...` 词元，不读任何字面。宿主自身的失败先要在 `src/kernel/errors.ts` 的封闭联合里命名；工具
-答案能带的码来自 Rust 服务器里的生产者：
+码在检查条件的地方定下，事后绝不从句子里读出来：SAP 的文本按客户端登录语言返回。答复边界取生产者写下的
+前导 `E_...` 码，无论它是什么；句子后面提到的码只有在边界封闭清单包含它时才读取，没有点名任何码的文本
+答 `E_TOOL_ERROR`。宿主自身的失败在 `src/kernel/errors.ts` 的封闭联合里声明；原生答复能带的码是其处理器
+写下的字符串。
+
+下表按“码在哪里定”归组当前源码写出的码；它是一张映射，不是词汇表的定义。完整清单为 `src/kernel/errors.ts`
+的 `ErrorCode` 联合，以及私有 core 仓库里 `crates/atlas-server/src/serve.rs` 的 `KNOWN_CODES`、`ErrorCode`
+变体与 `crates/atlas-server/src/`、`crates/atlas-core/src/` 下各处理器的字面量。声明在清单中、但当前没有
+任何处理器写出的码不能成为答复的 `code`：宿主联合会声明一些当前无人构造的码（例如 `E_TRANSPORT_FORBIDDEN`、
+`E_VERIFY_MISMATCH` 与 `E_BRIDGE_STALE`），`KNOWN_CODES` 也认得几个当前没有处理器写出的词元
+（`E_TRANSPORT_LOCKED`、`E_TRANSPORT_ORPHAN`、`E_DUMP_NOT_FOUND`、`E_INVALID_KEY`、`E_UNKNOWN_OPERATION`）；
+bridge 的转储与未知操作路径在构建答复前已把 `E_DUMP_NOT_FOUND`、`E_INVALID_KEY` 与 `E_UNKNOWN_OPERATION`
+转换为 `E_NOT_FOUND` 与 `E_BRIDGE`。
 
 | 码在哪里定 | 码 |
 | --- | --- |
 | 调用自身的形状 | `E_ARGUMENTS`、`E_INVALID_ARGUMENT`、`E_CONFIRMATION`、`E_UNKNOWN_SYSTEM`、`E_UNKNOWN` |
-| 本次部署的策略 | `E_POLICY`、`E_CAPABILITY_DISABLED`、`E_CAPABILITY_MISSING`、`E_MODE_FORBIDDEN`、`E_OBJECT_FORBIDDEN`、`E_PACKAGE_FORBIDDEN`、`E_NAMESPACE_FORBIDDEN`、`E_TRANSPORT_REQUIRED`、`E_TRANSPORT_CONSENT`、`E_LOCKED` |
-| ABAP 系统的答复 | `E_SAP`、`E_REMOTE`、`E_AUTH`、`E_AUTH_NEEDED`、`E_AUTH_REJECTED`、`E_NOT_FOUND`、`E_NOT_ADVERTISED`、`E_SQL_REFUSED`、`E_SQL_UNSUPPORTED`、`E_PAYLOAD`、`E_BRIDGE`、`E_ACTIVATION`、`E_UNSUPPORTED`、`E_SESSION`、`E_CSRF`、`E_RATE_LIMITED` |
+| 调用生命周期或本服务器自身状态 | `E_CANCELLED`、`E_SESSION_BUSY`、`E_IO` |
+| 本次部署的策略 | `E_POLICY`、`E_CAPABILITY_DISABLED`、`E_CAPABILITY_MISSING`、`E_MODE_FORBIDDEN`、`E_OBJECT_FORBIDDEN`、`E_PACKAGE_FORBIDDEN`、`E_NAMESPACE_FORBIDDEN`、`E_DESTINATION_FORBIDDEN` |
+| 对象锁 | `E_LOCKED` |
+| 传输组织器 | `E_TRANSPORT_REQUIRED`、`E_TRANSPORT_CONSENT`、`E_TRANSPORT_RELEASED`、`E_TRANSPORT_TASK`、`E_TRANSPORT_CHECK`、`E_SOLMAN` |
+| ABAP 系统的答复 | `E_SAP`、`E_REMOTE`、`E_AUTH`、`E_AUTH_NEEDED`、`E_AUTH_REJECTED`、`E_NOT_FOUND`、`E_NOT_ADVERTISED`、`E_SQL_REFUSED`、`E_SQL_UNSUPPORTED`、`E_PAYLOAD`、`E_BRIDGE`、`E_ACTIVATION`、`E_UNSUPPORTED`、`E_NOT_EDITABLE`、`E_SESSION`、`E_CSRF`、`E_RATE_LIMITED` |
 | 出站传输 | `E_NETWORK`、`E_TIMEOUT` |
-| 加载配置 | `E_CONFIG`、`E_NOT_FOUND`、`E_POLICY`、`E_UNKNOWN_SYSTEM` |
+| 加载配置 | `E_CONFIG`、`E_NOT_FOUND`、`E_UNKNOWN_SYSTEM`、`E_INVALID_ARGUMENT`、`E_AUTH` |
+| 答复边界 | `E_TOOL_ERROR`、`E_INTERNAL` |
 
 `E_SAP` 表示 ABAP 系统回答了一个错误，SAP 自己的文本与消息号在 `message` 与 `details` 中原样保留。
 发布方自己给出的拒绝按其状态给码：`401` 与 `403` 回 `E_AUTH`，`423` 回 `E_LOCKED`，其余状态回
@@ -210,9 +226,9 @@ scheme 是 `adt-atlas` 而不是 `adt`：SAP 自己的 ADT 服务器用 `adt://`
 拒绝的句子只保留被引句子的第一行，因此结尾的补救动作一定是外层那一条。`E_TOOL_ERROR` 是边界的兜底，
 表示这次拒绝的生产者没有写码。
 
-`E_INTERNAL` 是本宿主自己指派的唯一错误码：一个普通 JavaScript 错误逃出了工具边界，因此这是本服务器的
-缺陷，而不是系统应答。裸的 `throw new Error` 只允许在边界会转换它的地方出现，其上一行用
-`// internal-invariant: <why>` 说明原因；缺少该标记会被错误契约闸门报告。
+`E_INTERNAL` 表示本服务器有缺陷，而不是系统应答：宿主把它指派给逃出工具边界的普通 JavaScript 错误，
+原生服务器把它指派给自身调用方期望形状不符的内部答复。裸的 `throw new Error` 只允许在边界会转换它的
+地方出现，其上一行用 `// internal-invariant: <why>` 说明原因。
 
 ### 7.7 可观测性
 
@@ -221,7 +237,7 @@ scheme 是 `adt-atlas` 而不是 `adt`：SAP 自己的 ADT 服务器用 `adt://`
 JSON 给对象），只保留前 512 个字符，可解析的片段会注明已截断；解析不了的给文本片段。日志在内存中，只保留
 最近 5000 条（`http.traceSize`），进程启动时为空；`ring` 报告当前持有量与为空的原因。
 
-`doctor` 打印配置路径、每个系统生效的策略、台账与备份根目录以及连通性摘要，然后释放本进程持有的锁。
+`doctor` 打印配置路径、主系统、每个系统生效的策略、台账与备份根目录以及一行连通性结果（或导致失败的错误码），然后释放本进程持有的锁。
 
 ### 7.8 证明删除
 

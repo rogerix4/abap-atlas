@@ -14,10 +14,6 @@ type ErrorCode =
   | "E_DESTINATION_FORBIDDEN"
   | "E_TRANSPORT_FORBIDDEN"
   | "E_NAMESPACE_FORBIDDEN"
-  // `policy.requireConfirm` is on and a destructive call did not repeat its target in `confirm`.
-  // Distinct from E_INVALID_ARGUMENT (a confirm that names something else): the remedy is to pass
-  // the parameter at all, not to correct a wrong value.
-  | "E_CONFIRM_REQUIRED"
   // The object-name dimension: `policy.writeObjects` refused what a create, a change or a delete
   // would have addressed. Its own code because the remedy differs from the package list's.
   | "E_OBJECT_FORBIDDEN"

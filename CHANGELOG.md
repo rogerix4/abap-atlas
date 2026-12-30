@@ -4,6 +4,59 @@ Notable changes to this package, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version numbers follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.9] - 2026-12-30
+
+### Changed
+
+- Repository agent guidance is now one `AGENTS.md`: the model-specific pointer files (`CLAUDE.md`, `GEMINI.md`,
+  `CONVENTIONS.md`, `.windsurfrules`, `.clinerules/abap-atlas.md`, `.cursor/rules/abap-atlas.mdc`,
+  `.github/copilot-instructions.md` and `.github/instructions/abap-atlas.instructions.md`) are removed, and
+  `AGENTS.md` is trimmed from 149 to 80 lines; ABAP task workflow guidance now points to `abap-atlas-skill`.
+- Release workflow validates the two supported platforms (`win32-x64`, `linux-x64`) instead of four, so tagging
+  a release no longer fails on non-existent macOS artifacts; CI comments and `scripts/build.mjs` header notes
+  updated.
+- Distribution metadata follows the GitHub release model: the unused MCP Registry workflow and `server.json`
+  (and the `mcpName` package field) are removed, since the package is not published to npm.
+- `atlas doctor` now prints the per-system `journal` and `backups` root paths returned by the native server,
+  formats a string `systems[].error` correctly, and exits non-zero when any system fails.
+- CLI argument handling: `--config=<path>` / `--system=<id>` and flags placed before a subcommand (`doctor`,
+  `secret`, ...) are parsed correctly; missing flag values and unknown positional arguments are refused.
+- `ABAP_ATLAS_TOOL_TIMEOUT_MS` is now implemented in the host (`tools/call` ceiling, default 360000 ms, `0`
+  disables; non-numeric or negative values fall back to the default; a timeout returns `E_TIMEOUT` with
+  `nextAction`).
+- Configuration hardening: JSONC trailing commas are stripped without touching string literals; a
+  non-object config root and an unknown `server.auth.mode` are refused with `E_INVALID_ARGUMENT`; JWTs
+  without a finite `exp` are refused with `E_AUTH`; the missing-scope hint names `server.auth.requiredScopes`.
+- HTTP transport: an oversized chunked request now receives `413 Payload Too Large` instead of a dropped
+  socket; HTTP mode validates the native binary and full Rust config at startup; HTTPS marks a request
+  connected only after `secureConnect` (TLS failures no longer report `outcomeUnknown`); host MCP logging
+  limits in HTTP mode are documented.
+- Native server rebuilt for `win32-x64` and `linux-x64` (`src/native`): `--host-bridge` now takes precedence
+  over a configured `transport: http`; standalone HTTP refuses unverified `jwt` auth and validates
+  `server.auth.mode`; `denyActions` is enforced against a tool's default action when `action` is omitted
+  (and denied defaults are no longer advertised); the standalone config loader reads
+  `~/.abap-atlas/config.jsonc` as the fourth step; login form percent-decoding no longer panics on multibyte
+  characters; `secret set` accepts `--client` before or between positional arguments; malformed HTTP requests
+  answer 400 while only oversized bodies answer 413; API key handling uses constant-time comparison and
+  `env:`/`file:` references (401/403 statuses); cancelled-request tracking is bounded.
+- Documentation synced with the current runtime and release model: `docs/CONFIGURATION.md` (and `.zh-CN`),
+  `docs/CAPABILITY.zh-CN.md` chapter 14 rewritten to match the English version, `docs/ARCHITECTURE.md`
+  (and `.zh-CN`) error-code table rebuilt from the current source (45 emitted codes, how to obtain the full
+  list), `docs/DEVELOPMENT.md`, `docs/DIAGRAMS.md` (and `.zh-CN`), `docs/MARKDOWN-STYLE.md`, `README.md` /
+  `README.zh-CN.md`, `SECURITY.md`, `abap-atlas.config.example.jsonc` and `gates/md-check.ts`.
+- `package.json` keywords updated toward the current skill/agent positioning.
+
+### Fixed
+
+- MCP tool results now always carry a schema-conforming `structuredContent` object for every tool that
+  declares `outputSchema` (including detailed responses, writes, `adt_invoke` results and `isError` envelopes),
+  so strict MCP hosts no longer reject detailed or write results; large concise answers keep a bounded
+  structured document with `truncated` / `nextAction`.
+- Removed the unused `E_CONFIRM_REQUIRED` error-code member (`E_CONFIRMATION` is the code actually emitted).
+- `CHANGELOG.md` 1.1.8 entry: two Chinese bullet lines rewritten in English.
+- `abap-atlas-skill` installation guidance in the README reflects the single `.agents/skills/abap-atlas/` root
+  and the Orca ADE install mode.
+
 ## [1.1.8] - 2026-12-23
 
 ### Changed
@@ -39,8 +92,8 @@ Notable changes to this package, newest first. The format follows
 - No `$`-specific rule is decided here any more: `adt_object_create` accepts `$` in an object name, `adt_package_write action=create` no longer refuses a `$` package, and the local-package rules (a `$` package with a `transportRequest`, and a local package named for an object that lives in a transportable one) are gone too; when `writePackages` / `writeObjects` allow the name the call reaches the system and the system's own rules answer (measured: `$ZTESTAI` as an object name reached SAP and its transport check refused it).
 - Every `adt_http_log` entry now carries `requestId`: the `sap-adt-request-id` that exchange actually sent, so a line in the ring matches the header the system logged.
 - `adt_object_write` takes `objects` for a batch (each entry takes the single-write path, order kept, refusals named in `failed` beside `written`) and `plan: true` for a dry answer that sends nothing (a batch plan needs `confirm: "WRITE"` when the system requires confirmation).
-- **文档**：`docs/CAPABILITY.md`、`docs/CAPABILITY.zh-CN.md`、`docs/CONFIGURATION.md`、`docs/CONFIGURATION.zh-CN.md`、`docs/ARCHITECTURE.md`、`docs/ARCHITECTURE.zh-CN.md`
-- **native 二进制**：`src/native/win32-x64/atlas-server.exe`、`src/native/win32-x64/manifest.json`
+- Documentation: `docs/CAPABILITY.md`, `docs/CAPABILITY.zh-CN.md`, `docs/CONFIGURATION.md`, `docs/CONFIGURATION.zh-CN.md`, `docs/ARCHITECTURE.md`, `docs/ARCHITECTURE.zh-CN.md`
+- Native binary: `src/native/win32-x64/atlas-server.exe` and `src/native/win32-x64/manifest.json`
 
 ### Fixed
 

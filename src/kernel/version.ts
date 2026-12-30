@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
  * The version this build reports in its MCP handshake (`initialize` -> `serverInfo.version`).
  *
  * Read from the package manifest rather than written into the source: the manifest is what a release
- * bumps and what npm publishes, so a second copy would drift the first time nobody remembers it.
+ * bumps and what the GitHub release tarball ships, so a second copy would drift the first time
+ * nobody remembers it.
  *
  * The manifest is looked for beside the tree this file was compiled into and one level above it,
  * which covers a built `dist/` inside a package (`dist/kernel/version.js` -> `package.json`) as well

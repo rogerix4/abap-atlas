@@ -15,7 +15,8 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
-    # 可选：配了才通知 abap-atlas-skill 跑契约测试；没配就跳过这一步，发布照常。
+    # Optional: when set, the skill repository is asked to run its contract test; otherwise the
+    # step is skipped and the release proceeds.
     env:
       DISPATCH_TOKEN: ${{ secrets.SKILL_CONTRACT_DISPATCH_TOKEN }}
     steps:
@@ -64,7 +65,7 @@ jobs:
       # The release is the distribution channel, so the tarball is checked here against the same
       # promise the package makes: one published binary per platform with its manifest, and no
       # working copy.
-      - name: The tarball carries four published platforms and no working copy
+      - name: The tarball carries the two published platforms and no working copy
         shell: bash
         run: |
           tarball="$(ls abap-atlas-*.tgz)"
@@ -73,20 +74,20 @@ jobs:
             echo "::error title=working copy in the tarball::$tarball carries atlas-server.full"
             exit 1
           fi
-          for platform in win32-x64 darwin-arm64 darwin-x64 linux-x64; do
+          for platform in win32-x64 linux-x64; do
             if ! printf '%s\n' "$contents" | grep -q "dist/native/$platform/manifest.json"; then
               echo "::error title=$platform missing::$tarball carries no $platform manifest"
               exit 1
             fi
           done
-          echo "the tarball carries four published platforms and no working copy"
+          echo "the tarball carries the two published platforms and no working copy"
 
       - name: Attach the tarball to a GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "${GITHUB_REF_NAME}" "$(ls abap-atlas-*.tgz)" --generate-notes --title "${GITHUB_REF_NAME}"
 
-      # 让 abap-atlas-skill 用它自己的契约测试对着新 tarball 跑一遍。
+      # Ask abap-atlas-skill to run its own contract test against the new tarball.
       - name: Ask abap-atlas-skill to run its contract test
         if: env.DISPATCH_TOKEN != ''
         shell: bash

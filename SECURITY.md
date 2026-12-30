@@ -73,8 +73,8 @@ The trust boundary is the SAP user, not this server.
 | The ABAP it runs is not sandboxed                   | A class it creates can do whatever that user is authorised to do |
 
 `abap-atlas` is not an SAP security control. It narrows the blast radius of an agent mistake through
-the five switches described in the README; it does not protect a system from someone who is allowed
-to change it.
+the capability switches, mode ceiling and policy allowlists described in the README; it does not
+protect a system from someone who is allowed to change it.
 
 ## 6. Defaults that limit the damage
 

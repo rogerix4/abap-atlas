@@ -70,6 +70,12 @@ different levels of freedom; ABAP language version and Clean Core extensibility 
 code is written; zero-exception rules live at the MCP entry and in scripts. Description, card or tool
 surface changes run the trigger/behaviour evals and contract check.
 
+The skill installs as one directory: `.agents/skills/abap-atlas/` in a workspace,
+`~/.agents/skills/abap-atlas/` with `--user`, and, for Orca ADE, the bot home's
+`skills/abap-atlas/` with `install --orca`. The Orca mode also writes the bot's `SOUL.md` and
+`MEMORY.md` templates and registers `abap-atlas` as the bot's MCP server. The procedure and the
+old-install cleanup live in that repository's `docs/USAGE.md`.
+
 <!-- abap-atlas:contract:begin -->
 ```mermaid
 flowchart LR
@@ -141,10 +147,12 @@ abap-atlas doctor --config ./abap-atlas.config.jsonc
 ```
 
 `doctor` prints the configuration it loaded, then resolves the credentials, takes a CSRF token, reads
-discovery and prints the effective policy of the running system:
+discovery and prints the effective policy, journal path and backup directory of the running system:
 
 ```text
 policy s4-dev (dev): read,write,activate,data_preview,sql | packages $TMP,Z*,Y*
+journal s4-dev: <store.root>/s4-dev/journal.jsonl
+backups s4-dev: <store.root>/s4-dev/backups
 ```
 
 A capability missing from that line was removed by the mode or by the merge. A failing line names the

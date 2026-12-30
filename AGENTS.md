@@ -1,95 +1,30 @@
 # AGENTS.md
 
 `abap-atlas` is an MCP server for SAP ABAP. It speaks the ADT REST API and exposes tools that find,
-read, create, change, check, activate, delete and transport ABAP objects, and that read the system's
+read, create, change, check, activate, delete and transport ABAP objects, and read the system's
 runtime data. One process serves several SAP systems; session, policy, locks and caches are per
 system. Node.js 22 or newer, TypeScript ESM, MCP SDK v2, stdio by default, Streamable HTTP optional.
 
-Every other agent file in this repository points here.
+This is the repository's only agent instruction file. For the ABAP working method, red lines and task
+cards, use the `abap-atlas-skill` skill.
 
-## Start here
+## Run and discover
 
-1. Configure the systems: copy `abap-atlas.config.example.jsonc` to `abap-atlas.config.jsonc` and fill in
-   hosts, clients and auth modes (`basic`, `oauth2`, `bearer`). Inbound `server.auth.apiKey` uses
-   references (`env:`, `file:`). `npm run doctor` prints the effective policy of each configured
-   system.
-2. Connect the client: `node dist/index.js` for stdio, `--http` for Streamable HTTP.
-3. Call `adt_system_list` without `system` to get the configured system ids. Pass one of those ids
-   as `system` to read that system's mode and the policy that decides what may be written. Every
-   other call takes `system`; omitting it means the primary system, which is rarely the one a change
-   is meant for.
-4. Discover before you guess, in this order: `adt_catalog_search` (plain words) for the tool;
-   `adt_help tool=<name>` for the arguments every action shares; `adt_help tool=<name>
-   action=<action>` for the keys one action takes; `adt_navigate action=object_types_list` for a
-   repository type key. A schema is closed (`additionalProperties: false`): a key the list does not
-   name is refused, and the refusal repeats the keys it does take.
-5. Ask `adt_system_capabilities` what the release publishes before relying on a resource. 7.50 and
-   8.16 differ, and a missing resource is answered as `E_NOT_ADVERTISED`, never as an empty result.
+Configuration and connection live in `README.md` and `docs/CONFIGURATION.md`; `npm run doctor` prints
+each configured system's effective policy. Call `adt_system_list` for the configured system ids;
+every other call takes `system` (omitting it means the primary, rarely the target of a change).
+Discover before you guess: `adt_catalog_search` finds the tool, `adt_help` answers shared arguments and
+each action's keys, `adt_navigate action=object_types_list` lists repository type keys, and
+`adt_system_capabilities` says what the release publishes. Schemas are closed: a key the list does not
+name is refused; a tool outside `tools/list` is called as `adt_invoke {tool: "<name>", arguments: {...}}`.
 
-A tool this client's list does not carry - `tools/list` carries the core set only - is called as
-`adt_invoke {tool: "<name>", arguments: {...}}`; `adt_help` answers the same question for both
-shapes, and without a name it lists every tool the server serves.
-
-## The loop every change follows
-
-read -> write -> check -> activate -> read back.
-
-- Read first: `adt_object_bundle` (metadata, source, outline and inactive state in one call) or
-  `adt_object_read`. Page a long source with `offset`/`maxLines` rather than asking for all of it.
-- Write into `$TMP` first. `adt_object_create`, `adt_object_write` (full source) or
-  `adt_object_patch` (range or replace). A transportable object takes `transportRequest` on every
-  write; `adt_transport action=list` prints the open ones, and `action=arm` binds an object to one
-  for a window of calls.
-- Check, then activate: `adt_object_check`, then `adt_object_activate`. `ok` from a check is not an
-  activation: an object that is not active stays on `adt_inactive_list`.
-- Read back: `adt_object_read` with `version=active`, and `adt_inactive_list` without the object.
-  The answer carries the evidence; quote it rather than restating it as a claim.
-- Deleting: `adt_object_delete` repeats the name in `confirm` and answers `deleted` for what this
-  call removed and `gone` for the end state. A leftover catalogue row is `adt_tadir_sweep` (dry run
-  first, one `objectType` at a time); a package is deleted only when nothing but its own row is
-  filed under it, and `adt_package action=delete` says so before it sends.
-
-## Pick a tool by intent
-
-| I want to | Call |
-| --- | --- |
-| find a tool, action or argument | `adt_catalog_search`, `adt_help` |
-| the systems, their mode and their policy | `adt_system_list`, `adt_system_info` |
-| what the release publishes | `adt_system_capabilities` |
-| read source, metadata or an outline | `adt_object_bundle`, `adt_object_read`, `adt_outline` |
-| create, change, delete an object | `adt_object_create`, `adt_object_write`, `adt_object_patch`, `adt_object_delete` |
-| search repository objects or source text | `adt_search`, `adt_text_search` |
-| inspect the dictionary or CDS | `adt_ddic`, `adt_cds` |
-| query data | `adt_data_preview`, `adt_data_sql` |
-| packages and where a change is recorded | `adt_package`, `adt_transport` |
-| enhancements, BAdIs and hooks | `adt_enhancement` |
-| checks, unit tests and ATC | `adt_object_check`, `adt_quality`, `adt_atc` |
-| what changed in this session | `adt_edit_review` |
-
-Run `adt_catalog_search` before inventing a call; the catalogue is generated from what the server
-publishes.
-
-## When a call is refused
-
-A refusal is `{ok: false, code, message, nextAction}` and sometimes `details`. Read `code` first, then
-do what `nextAction` says; retrying the same call unchanged repeats the refusal. The code is decided
-where the condition was checked, not read out of the sentence, so it does not change with the logon
-language; `docs/ARCHITECTURE.md` 7.6 lists the families.
-
-| code | what it is | what to do |
-| --- | --- | --- |
-| `E_ARGUMENTS`, `E_INVALID_ARGUMENT` | the call's own shape | `details.expected` names the argument, its declared type, the `enum` when it is short and, for a closed schema, the keys that action takes |
-| `E_UNKNOWN`, `E_UNKNOWN_SYSTEM`, `E_NOT_ADVERTISED`, `E_CAPABILITY_MISSING` | not this build, not this configuration, not this release | read `nextAction`; `adt_system_capabilities` and `adt_navigate action=object_types_list` answer what exists |
-| `E_POLICY`, `E_OBJECT_FORBIDDEN`, `E_PACKAGE_FORBIDDEN`, `E_NAMESPACE_FORBIDDEN`, `E_MODE_FORBIDDEN`, `E_CAPABILITY_DISABLED`, `E_TRANSPORT_REQUIRED`, `E_CONFIRMATION`, `E_LOCKED` | this deployment's rules, decided before anything was sent | `details.gate` names the key, `adt_system_list` prints the policy; pick a name, package or system that fits, or ask a person to widen it |
-| `E_NOT_FOUND` | the name is not what the system holds | check the name and the type; a `list` action on the same family answers what exists |
-| `E_AUTH`, `E_AUTH_NEEDED`, `E_AUTH_REJECTED` | the credential or the sign-in | `adt_auth_login` runs the one-time form; nothing else is retried blindly |
-| `E_SESSION`, `E_CSRF`, `E_RATE_LIMITED`, `E_TIMEOUT`, `E_NETWORK`, `E_REMOTE`, `E_SAP`, `E_BRIDGE` | the conversation with the system | read the message and `nextAction`; a read is replayed once automatically, a write is not |
-| `E_SQL_REFUSED`, `E_SQL_UNSUPPORTED` | the statement | fix it as the message says; this preview runs one read-only line of at most 255 characters |
-| `E_TRANSPORT_CONSENT` | the request belongs to another person | pass `confirmForeignRequest: true` only after its owner agrees |
-| `E_TOOL_ERROR` | a refusal this build has not typed yet | quote the message; do not guess a cause |
-
-Nothing is sent for a refused call unless the message says something was: an argument, policy,
-confirmation, capability or mode refusal is answered at the tool entry.
+The loop every change follows is `read -> write -> check -> activate -> read back`: read with
+`adt_object_bundle` or `adt_object_read`, page with `offset`/`maxLines`; write into `$TMP` first,
+with `transportRequest` on every write of a transportable object; check with `adt_object_check`, then
+`adt_object_activate`; read back with `version=active` and a clear `adt_inactive_list`. `ok` from a
+check is not an activation. A refusal is `{ok: false, code, message, nextAction}` (sometimes
+`details`): read `code` first, then do what `nextAction` says, and never guess a cause or retry
+unchanged. Nothing is sent for an argument, policy, confirmation, capability or mode refusal.
 
 ## Boundaries
 
@@ -98,14 +33,12 @@ confirmation, capability or mode refusal is answered at the tool entry.
 - It does not claim an unverified success. A write is verified by a read-back, an activation by the
   inactive list, a deletion by a follow-up existence check; where the protocol offers no proof, the
   answer says what it proves.
-- It does not automate Eclipse or the SAP GUI. The only in-system fallback is the bridge - a `$TMP`
-  function group with one remote-enabled entry module and the class that holds its code, installed on
-  request - and only for releases where ADT publishes no resource.
 - `policy` decides what is allowed: a disabled capability, a read-only `mode`, a package outside
   `writePackages` or an object outside `writeObjects` is refused at the tool entry. A refusal is the
   answer, not an obstacle to route around.
-- Ask before releasing a transport request, deleting objects you did not create, or widening a
-  capability.
+- Ask before releasing a transport, deleting objects you did not create, or widening a capability.
+
+It does not automate Eclipse or the SAP GUI; the bridge exists only where ADT publishes no resource.
 
 ## Hard rules
 
@@ -126,13 +59,11 @@ confirmation, capability or mode refusal is answered at the tool entry.
 | --- | --- |
 | `npm run build` | compile `src/` to `dist/` and copy the `native` asset tree |
 | `npm run check` | typecheck `src/` and `gates/` |
-| `npm run gates` | static gates: arch and md |
-| `npm run verify` | check + gates |
+| `npm run gates` | static gates: `arch:gate` and `md` |
+| `npm run verify` | `check` + `gates` |
 | `npm run lint` / `format:check` | ESLint / Prettier |
 | `npm run doctor` | print each configured system's effective policy |
-
-Development conventions, the module layout and the rules for adding a tool live in
-[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+| `npm run md` / `arch:gate` | Markdown rules / import graph |
 
 ## Documents
 
@@ -144,6 +75,6 @@ Development conventions, the module layout and the rules for adding a tool live 
 | `docs/DIAGRAMS.md` | the same structure and sequences, drawn |
 | `docs/DEVELOPMENT.md` | layout, adding a capability, the checks |
 | `docs/MARKDOWN-STYLE.md` | the format of every Markdown file |
-| `README.zh-CN.md`, `docs/*.zh-CN.md` | the Simplified Chinese versions of the README, the configuration reference, the architecture page, the diagrams and the capability matrix |
+| `README.zh-CN.md`, `docs/*.zh-CN.md` | the Simplified Chinese versions |
 | `CONTRIBUTING.md` | how to send a change |
 | `SECURITY.md` | supported versions, reporting, threat model |

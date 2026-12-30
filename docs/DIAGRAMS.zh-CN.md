@@ -8,7 +8,7 @@
 | 节 | 图 | 出自 |
 | --- | --- | --- |
 | 1 | 分层与 import 方向 | `ARCHITECTURE.zh-CN.md` 第 1 节 |
-| 2 | 一次写入，从闸门到回读 | `ARCHITECTURE.zh-CN.md` 第 2 节与 7.1 |
+| 2 | 一次写入，从闸门到回读 | `ARCHITECTURE.zh-CN.md` 第 2、7.1 与 7.3 节 |
 | 3 | 激活，与未激活清单对账 | `ARCHITECTURE.zh-CN.md` 第 2 节，规则 2 与 3 |
 | 4 | 路由：ADT 优先，bridge 最后 | `ARCHITECTURE.zh-CN.md` 第 3 节 |
 | 5 | bridge 的安装与修复 | `ARCHITECTURE.zh-CN.md` 第 4.1 与 4.4 节 |
@@ -23,7 +23,7 @@
 
 ## 1. 分层与 import 方向
 
-宿主分三块，方向只有一个：`cli` 装配 `mcp` 与 `core`，两者都使用 `kernel`，`kernel` 不再 import 本仓库
+宿主分三层，方向只有一个：`cli` 装配 `mcp` 与 `core`，两者都使用 `kernel`，`kernel` 不再 import 本仓库
 的其它模块。原生核心是宿主启动的另一个可执行文件：宿主内部的箭头是 import，指向核心的箭头是管道。
 `npm run arch:gate` 在静态导入图上断言这张图。
 

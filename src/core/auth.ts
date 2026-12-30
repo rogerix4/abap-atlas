@@ -154,7 +154,14 @@ export async function verifyJwt(token: string, expectations: JwtExpectations): P
     );
 
   const now = Math.floor(Date.now() / 1000);
-  if (typeof claims.exp === "number" && claims.exp + 30 < now) {
+  if (typeof claims.exp !== "number" || !Number.isFinite(claims.exp)) {
+    throw new AtlasError(
+      "E_AUTH",
+      "the token carries no expiry",
+      "Request an access token from the issuer; a token without `exp` cannot be shown to be current.",
+    );
+  }
+  if (claims.exp + 30 < now) {
     throw new AtlasError(
       "E_AUTH",
       "the token has expired",
@@ -189,7 +196,7 @@ export async function verifyJwt(token: string, expectations: JwtExpectations): P
       throw new AtlasError(
         "E_AUTH",
         `the token is missing scope(s): ${missing.join(", ")}`,
-        "Request a token carrying the scopes `server.auth.scopes` names, or shorten that list.",
+        "Request a token carrying the scopes `server.auth.requiredScopes` names, or shorten that list.",
       );
   }
   return claims;

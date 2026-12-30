@@ -21,9 +21,10 @@ cp abap-atlas.config.example.jsonc abap-atlas.config.jsonc
 abap-atlas doctor          # connect to every system and print its effective policy
 ```
 
-`doctor` is the fastest check of the file: it resolves the credentials, connects, prints the merged
-policy of each system, and names the journal and backup roots. A capability missing from a line was
-removed by the merge or by the mode.
+`doctor` is the fastest check of the file: it resolves the credentials, connects, prints the
+configuration path, the primary system, the merged policy of each system, its journal and backup
+roots and a connectivity line, and exits non-zero when any system fails. A capability missing from a
+line was removed by the merge or by the mode.
 
 ## 1. Top-level keys
 
@@ -141,9 +142,11 @@ The switches are checked at the tool entry, before any request is sent.
 | `data_preview` | `adt_data_preview`: the first rows of a table or view, by name |
 | `sql` | `adt_data_sql`: one read-only `SELECT` through the freestyle preview, the only way to filter, join or aggregate while reading data |
 
-There are five switches and no others. A finer capability (writing SmartForm layout XML, publishing a
-service binding) is a *tool*, and a deployment that does not want it does not provide it (`exclude`).
-`exclude` decides what this server can do; `capabilities` decides what this *client* can do.
+These five switches decide what the client may do. The bridge switch and the irreversible-action
+switches in section 3 gate narrower surfaces, and a finer capability (writing SmartForm layout XML,
+publishing a service binding) is a *tool*. A deployment that does not want a tool does not provide it
+(`exclude`). `exclude` decides what this server can do; `capabilities` decides what this *client* can
+do.
 
 A system with no `policy` block gets `read` and `sql` and nothing else: `write`, `activate` and
 `data_preview` are off, and `writePackages` is `["$TMP", "Z*", "Y*"]`. `sql` can be on because the
@@ -257,7 +260,7 @@ These keys decide *where* an allowed write may land and *what it may be called*.
 | `allowedTransportRequests` | `["*"]` | Request ids a write may be recorded in, matched like `writePackages`. Checked when a call names a request, so an unusable request is refused before the save instead of failing halfway through. The default is the wildcard the official ADT MCP server fixes this dimension to (`ADTMCPServer.updateAllowlistConfig` writes `Set.of("*")`). |
 | `allowedNamespaces` | `["*"]` | Namespaces (`/NS/`) an object name or a namespaced package may use. `*` allows all, an exact value allows that one, and a pattern works only when it contains `/*`. `[]` also means "any", so an existing configuration is unaffected. |
 | `blockedDataSources` | `[]` | Shell-style blocklist for the source a row read addresses: the `entity` of a preview and the table a statement names. Matching ignores case, so a caller writing `kna1` is refused by `KNA1`. A match is refused with `E_POLICY` before a request is composed, so nothing is sent and no row is read. Empty by default: a configuration that says nothing blocks nothing. |
-| `requireConfirm` | `false` | When true, a destructive call has to repeat its target in `confirm`: object delete, screen delete, method delete and logpoint delete. A missing `confirm` is refused with `E_CONFIRM_REQUIRED` before anything is sent. A `confirm` that names something else is refused either way. Off by default so an existing caller that never passed the parameter keeps working. |
+| `requireConfirm` | `false` | When true, a destructive call has to repeat its target in `confirm`: object delete, screen delete, method delete and logpoint delete. A missing `confirm` is refused with `E_CONFIRMATION` before anything is sent. A `confirm` that names something else is refused either way. Off by default so an existing caller that never passed the parameter keeps working. |
 
 ## 7. Journal and backups
 
@@ -437,10 +440,12 @@ listener. HTTP mode is for a shared instance, and a shared instance holds SAP cr
 | `jwt` | `Authorization: Bearer <RS256 JWT>` | signature against the issuer's JWKS, plus `exp`, `iss`, `aud` and the required scopes. The JWKS is cached and fetched once more when a token names an unknown `kid`. |
 
 With `forwardBearer: true` the caller's token is handed to SAP, so each call runs with that user's SAP
-authorizations instead of a shared technical user. A forwarded token gets its own `Atlas`, because
-cookies, CSRF tokens and locks belong to one identity. The per-token servers are cached and bounded:
-at most 16 idle ones are kept, and when a refreshed token adds an entry the oldest idle server is
-retired; a server with a request in flight is never retired.
+authorizations instead of a shared technical user. The token comes from `auth.mode: jwt` (or from a
+bearer on a `none` loopback listener); an `apiKey` caller authenticates with the shared secret and
+has no token to forward. A forwarded token gets its own `Atlas`, because cookies, CSRF tokens and
+locks belong to one identity. The per-token servers are cached and bounded: at most 16 idle ones are
+kept, and when a refreshed token adds an entry the oldest idle server is retired; a server with a
+request in flight is never retired.
 
 Forwarding happens only on the HTTP listener. A stdio deployment that sets the switch is not an error
 and has no effect: `adt_system_list` reports `forwardBearer: false`, `forwardBearerConfigured: true`
@@ -470,14 +475,19 @@ The server targets MCP protocol **2025-06-18** (with 2025-03-26 and 2024-11-05 f
 Per-request `_meta`, `resultType`, `ttlMs` and `cacheScope` from later protocol revisions are not
 implemented, and the three list capabilities declare `listChanged: false`.
 
+MCP logging notifications (`notifications/message`) are delivered on a stdio session. The HTTP
+listener serves each request through a stateless transport, so a warning or an error line is also
+written to stderr, and an informational line is not streamed to an HTTP client.
+
 `output.format` decides how the answer text is rendered; no tool accepts a `format` argument and one
-passed by a caller is ignored. A concise answer carries two channels: `content[].text` is a compact,
-self-contained summary, and `structuredContent` carries the full JSON document while that document
-stays within 16,000 bytes. A read tool also accepts `responseFormat: "concise" | "detailed"` (default
-`concise`); `detailed` puts the full document in `content[].text` and omits the duplicate
-`structuredContent`, as every write tool does by default. `output.maxBytes` sets the per-answer budget
+passed by a caller is ignored. Every answer carries `structuredContent`, an object matching the tool's
+`outputSchema`, because a strict MCP host rejects a result that lacks it. A concise answer keeps
+`content[].text` as a compact, self-contained summary and puts the full JSON document in
+`structuredContent` (bounded to half of `output.maxBytes`). A read tool also accepts
+`responseFormat: "concise" | "detailed"` (default `concise`); `detailed`, and every write tool by
+default, also puts the full document in `content[].text`. `output.maxBytes` sets the per-answer budget
 (default 96000); an answer over it is bounded and names `truncated: true` plus a `nextAction` with the
-narrowing arguments.
+narrowing arguments. An `isError` answer carries the same error envelope in `structuredContent`.
 
 ```jsonc
 "server": {
@@ -493,7 +503,7 @@ transport marks its own answer `no-cache, no-transform`, and the two merge into
 `no-store, no-cache, no-transform`. `strict-transport-security` is added when a browser reaches the
 server over TLS, directly or through a proxy that declares `x-forwarded-proto: https`.
 
-Two requests are refused before they reach a tool:
+Three requests are refused before they reach a tool:
 
 - **A browser request from an origin that is not allowed.** A browser sends `Origin` on a cross-origin
   `POST`, and a tool call changes the SAP system even when CORS stops the page from reading the answer.
@@ -580,13 +590,14 @@ an ATC run for its worklist, a generated report for the report. A timeout is a f
 `E_TIMEOUT` says the request did not answer within its budget, and resending a long request that may
 still run in the system only doubles the wait.
 
-The data preview has its own budget of 90 s and does not use the long timeout.
+The data preview has its own budget, `preview.timeoutMs` (default 120 s), and does not use the long
+timeout.
 
 **The ceiling for one tool call** is `ABAP_ATLAS_TOOL_TIMEOUT_MS`, default 360000 (6 minutes), `0`
 disables it. A handler may send several requests, each with its own budget, so a per-request budget
 alone gives no ceiling. At the ceiling the answer is `E_TIMEOUT` and says the request may still be
 running: confirm a write by reading it back, narrow a read (smaller `maxResults`, a `filter`, fewer
-objects), or raise the variable.
+objects), or raise the variable. A negative or non-numeric value falls back to the default.
 
 `maxConcurrency` and `rateLimit` protect two different things. Concurrency keeps one server from taking
 more worker processes than the client it talks to can spare. Rate keeps a loop over thousands of objects

@@ -11,7 +11,7 @@
 ![version](https://img.shields.io/github/package-json/v/rogerix4/abap-atlas?style=flat-square)
 ![CI](https://github.com/rogerix4/abap-atlas/actions/workflows/ci.yml/badge.svg?branch=main)
 ![CodeQL](https://github.com/rogerix4/abap-atlas/actions/workflows/codeql.yml/badge.svg?branch=main)
-![platforms](https://img.shields.io/badge/platforms-4-blue?style=flat-square)
+![platforms](https://img.shields.io/badge/platforms-2-blue?style=flat-square)
 ![MCP tools](https://img.shields.io/badge/MCP_tools-93-blue?style=flat-square)
 ![ABAP](https://img.shields.io/badge/ABAP-7.50%20to%208.16-0a7aba?style=flat-square)
 ![Node](https://img.shields.io/badge/node-%3E%3D22-brightgreen?style=flat-square)
@@ -59,6 +59,11 @@ ADT 的状态码不是结论。四条规则贯穿每个工具。
 skill 侧按「薄路由 → 块地图 / 任务卡 → gotchas / 参考册」组织：块地图的卡清单由卡片 `description`
 生成；先判只读/设计与变更/交付两种模式、再判 ABAP 语言版本与 Clean Core 扩展层级；零例外规则优先交给
 MCP 入口与脚本；改 description、卡片或工具面后跑触发/行为评测与契约检查。
+
+skill 只装一份目录：工作区 `.agents/skills/abap-atlas/`、用户级 `~/.agents/skills/abap-atlas/`
+（`--user`）；Orca ADE 用 `install --orca` 装到 bot home 的 `skills/abap-atlas/`，并按条件写 bot 的
+`SOUL.md` 与 `MEMORY.md`、把 `abap-atlas` 登记为 bot 的 MCP server。完整步骤与旧安装清理见该仓库的
+`docs/USAGE.md`。
 
 <!-- abap-atlas:contract:begin -->
 ```mermaid
@@ -124,10 +129,12 @@ secret 从 stdin 进。该文件写有真实主机名，因此已被 gitignore�
 abap-atlas doctor --config ./abap-atlas.config.jsonc
 ```
 
-`doctor` 先打印镜像行，然后解析凭据、取 CSRF 令牌、读 discovery，并打印正在运行的系统的策略：
+`doctor` 先打印它加载的配置，然后解析凭据、取 CSRF 令牌、读 discovery，并打印正在运行的系统的策略、台账文件与备份目录：
 
 ```text
 policy s4-dev (dev): read,write,activate,data_preview,sql | packages $TMP,Z*,Y*
+journal s4-dev: <store.root>/s4-dev/journal.jsonl
+backups s4-dev: <store.root>/s4-dev/backups
 ```
 
 某一行里少了的能力，是被模式或合并过程去掉的。失败的那一行会点名系统与错误码，只要有系统失败，
@@ -187,10 +194,10 @@ claude mcp add abap-atlas -- abap-atlas --config <absolute path>/abap-atlas.conf
 ## 3. 能做什么
 
 目录是 **93 个工具、209 个 action**。`tools/list` 只带核心集（23 个），其余工具先经 `adt_help` 查参数、
-再由 `adt_invoke` 调用。目录里 65 个工具带 `action` 参数，把同一个名词下的多个动 词收在一起；混合读写的工具把只读
-action 留在原名下，把写和删放在 `<tool>_write` / `<tool>_delete`。接受 `type` 的 工具认 29 个仓库对象键（`adt_navigate action=object_types_list` 打印当前清单），
+再由 `adt_invoke` 调用。目录里 65 个工具带 `action` 参数，把同一个名词下的多个动词收在一起；混合读写的工具把只读
+action 留在原名下，把写和删放在 `<tool>_write` / `<tool>_delete`。接受 `type` 的工具认 29 个仓库对象键（`adt_navigate action=object_types_list` 打印当前清单），
 另加 8 个 ADT 没有资源的对象键：`SHLP`、`DYNP`、`CUAD`、`SSFO`、`SSST`、`TRAN`、`ENHS`、`ENHO`。
-这些类型能被建、读、改、删到哪一步随版本不同；做不到的那一步会在发出请求之前被拒 绝。
+这些类型能被建、读、改、删到哪一步随版本不同；做不到的那一步会在发出请求之前被拒绝。
 
 | 任务 | 工具 |
 | --- | --- |
@@ -285,7 +292,6 @@ npm run doctor     # 连每个已配置的系统并打印其策略
 - [docs/ARCHITECTURE.zh-CN.md](docs/ARCHITECTURE.zh-CN.md)：模块、不变量、bridge 协议与存储路径。
 - [docs/DIAGRAMS.zh-CN.md](docs/DIAGRAMS.zh-CN.md)：分层、写入流程、路由、bridge 与其他流程的图。
 - [docs/CAPABILITY.zh-CN.md](docs/CAPABILITY.zh-CN.md)：能力矩阵，逐个工具、逐个版本。
-
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)：目录结构、新增能力、检查项。
 - [docs/MARKDOWN-STYLE.md](docs/MARKDOWN-STYLE.md)：每个 Markdown 文件的格式。
 - `CONTRIBUTING.md`（随源码一并公开）：环境搭建与一次改动遵循的规则。

@@ -316,17 +316,43 @@ async function toWebRequest(request: IncomingMessage): Promise<Request> {
     request.resume();
     throw new PayloadTooLarge(MAX_REQUEST_BYTES);
   }
-  const chunks: Buffer[] = [];
-  let total = 0;
-  for await (const chunk of request) {
-    const part = chunk as Buffer;
-    total += part.length;
-    if (total > MAX_REQUEST_BYTES) {
-      request.destroy();
-      throw new PayloadTooLarge(MAX_REQUEST_BYTES);
-    }
-    chunks.push(part);
-  }
+  const body = await new Promise<Buffer>((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    let settled = false;
+    const finish = (): boolean => {
+      if (settled) return false;
+      settled = true;
+      request.off("data", onData);
+      request.off("end", onEnd);
+      request.off("aborted", onAborted);
+      // The error listener stays attached: a late ECONNRESET must not become an uncaught event.
+      return true;
+    };
+    const onData = (chunk: Buffer): void => {
+      total += chunk.length;
+      if (total > MAX_REQUEST_BYTES) {
+        // Pause instead of destroying the socket: the 413 answer still has to reach the caller.
+        request.pause();
+        if (finish()) reject(new PayloadTooLarge(MAX_REQUEST_BYTES));
+        return;
+      }
+      chunks.push(chunk);
+    };
+    const onEnd = (): void => {
+      if (finish()) resolve(Buffer.concat(chunks));
+    };
+    const onError = (error: Error): void => {
+      if (finish()) reject(error);
+    };
+    const onAborted = (): void => {
+      if (finish()) reject(new Error("request aborted"));
+    };
+    request.on("data", onData);
+    request.once("end", onEnd);
+    request.once("error", onError);
+    request.once("aborted", onAborted);
+  });
   const url = new URL(request.url ?? "/", `http://${request.headers.host ?? "127.0.0.1"}`);
   const headers = new Headers();
   for (const [key, value] of Object.entries(request.headers)) {
@@ -335,8 +361,29 @@ async function toWebRequest(request: IncomingMessage): Promise<Request> {
     else headers.set(key, value);
   }
   const method = (request.method ?? "GET").toUpperCase();
-  const body = method === "GET" || method === "HEAD" ? undefined : Buffer.concat(chunks);
-  return new Request(url, { method, headers, ...(body ? { body } : {}) });
+  const payload = method === "GET" || method === "HEAD" ? undefined : body;
+  return new Request(url, { method, headers, ...(payload ? { body: payload } : {}) });
+}
+
+/**
+ * Discards a bounded remainder of an oversized body after the 413 has been written.
+ *
+ * Closing a socket with unread bytes in its receive buffer answers with a reset, which can discard
+ * the 413 before the client reads it. Draining lets the sender finish, and the cap keeps a client
+ * that never stops from holding the connection indefinitely.
+ */
+function drainRemaining(request: IncomingMessage): void {
+  let drained = 0;
+  const onData = (chunk: Buffer): void => {
+    drained += chunk.length;
+    if (drained > MAX_REQUEST_BYTES) {
+      request.off("data", onData);
+      request.destroy();
+    }
+  };
+  request.on("error", () => undefined);
+  request.on("data", onData);
+  request.resume();
 }
 
 interface HttpServerHandle {
@@ -449,7 +496,11 @@ export async function serveHttp(options: HttpServeOptions): Promise<HttpServerHa
       } catch (error) {
         if (error instanceof PayloadTooLarge) {
           log.warn("inbound request too large", { limit: error.limit });
-          if (!response.headersSent) send(response, 413, JSON.stringify({ error: error.message }));
+          if (!response.headersSent) {
+            response.setHeader("connection", "close");
+            send(response, 413, JSON.stringify({ error: error.message }));
+            drainRemaining(request);
+          }
           return;
         }
         log.error("http request failed", { message: (error as Error).message });

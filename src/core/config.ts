@@ -116,7 +116,46 @@ export function stripJsonc(text: string): string {
     out += ch;
   }
 
-  return out.replace(/,(\s*[}\]])/g, "$1");
+  return stripTrailingCommas(out);
+}
+
+/**
+ * Removes a comma that stands before a closing brace or bracket, leaving the rest alone.
+ *
+ * The scan tracks string state exactly as `stripJsonc` does: a comma inside a string is the string's
+ * own content, not punctuation. Without this a value such as `"a,}"` silently loaded as `"a}"` - a
+ * configuration the caller never wrote.
+ */
+function stripTrailingCommas(text: string): string {
+  let out = "";
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (inString) {
+      out += ch;
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+      continue;
+    }
+    if (ch === ",") {
+      let lookahead = i + 1;
+      while (lookahead < text.length && /\s/.test(text[lookahead]!)) lookahead++;
+      if (text[lookahead] === "}" || text[lookahead] === "]") continue;
+    }
+    out += ch;
+  }
+  return out;
 }
 
 function expandHome(path: string): string {
@@ -333,8 +372,15 @@ function parseServer(raw: Record<string, unknown> | undefined): ServerConfig {
         ? { requiredScopes: authRaw["requiredScopes"].map(String) }
         : {}),
     };
-  } else {
+  } else if (mode === "none") {
     auth = { mode: "none" };
+  } else {
+    throw new AtlasError(
+      "E_INVALID_ARGUMENT",
+      `server.auth.mode="${String(authRaw["mode"])}" is not none, apiKey or jwt`,
+      "Set `server.auth.mode` to `none` (loopback only), `apiKey` or `jwt` - see docs/CONFIGURATION.md section 9.",
+      { field: "server.auth.mode" },
+    );
   }
   const corsRaw = (raw?.["cors"] ?? {}) as Record<string, unknown>;
   const allowedOrigins = Array.isArray(corsRaw["allowedOrigins"])
@@ -515,6 +561,13 @@ export function loadConfig(explicitPath?: string): LoadedConfig {
   }
 
   const root = parsed as Record<string, any>;
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new AtlasError(
+      "E_INVALID_ARGUMENT",
+      "configuration must be a JSON object",
+      "Copy `abap-atlas.config.example.jsonc` as a starting point.",
+    );
+  }
   if (!Array.isArray(root["systems"]) || root["systems"].length === 0) {
     throw new AtlasError(
       "E_INVALID_ARGUMENT",
@@ -552,7 +605,7 @@ export function loadConfig(explicitPath?: string): LoadedConfig {
     const endpointOrigin = originOf(endpointUrl, `system "${id}" endpoint.url`);
     allowedOrigins.add(endpointOrigin);
     labelOrigin(endpointOrigin, id);
-    const auth = parseAuth(entry.auth, entry.id);
+    const auth = parseAuth(entry.auth, id);
     if (auth.type === "oauth2") {
       const tokenOrigin = originOf(auth.tokenUrl, `system "${id}" auth.tokenUrl`);
       allowedOrigins.add(tokenOrigin);

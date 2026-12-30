@@ -21,6 +21,27 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const PLATFORM = `${process.platform}-${process.arch}`;
 const SUFFIX = process.platform === "win32" ? ".exe" : "";
 const NAMES = [`atlas-server${SUFFIX}`];
+const DEFAULT_TOOL_TIMEOUT_MS = 360_000;
+
+/** Native processes currently running, killed once if the host process exits. */
+const liveChildren = new Set<ChildProcess>();
+let exitHookInstalled = false;
+
+function trackChild(child: ChildProcess): void {
+  liveChildren.add(child);
+  child.once("exit", () => liveChildren.delete(child));
+  if (exitHookInstalled) return;
+  exitHookInstalled = true;
+  process.once("exit", () => {
+    for (const running of liveChildren) {
+      try {
+        running.kill();
+      } catch {
+        /* already exited */
+      }
+    }
+  });
+}
 
 /** One tool answer in the shape the MCP layer takes. */
 interface ToolAnswer {
@@ -141,6 +162,33 @@ function unavailable(): AtlasError {
   );
 }
 
+/** The ceiling for one tool call, read from `ABAP_ATLAS_TOOL_TIMEOUT_MS`; 0 disables it. */
+export function toolTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env["ABAP_ATLAS_TOOL_TIMEOUT_MS"];
+  if (raw === undefined || raw.trim() === "") return DEFAULT_TOOL_TIMEOUT_MS;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 0) return DEFAULT_TOOL_TIMEOUT_MS;
+  return Math.floor(value);
+}
+
+function timeoutAnswer(ceilingMs: number): ToolAnswer {
+  return {
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({
+          ok: false,
+          code: "E_TIMEOUT",
+          message: `the tool call exceeded its ${ceilingMs} ms ceiling and may still be running in the SAP system`,
+          nextAction:
+            "Confirm a write by reading it back, narrow a read (smaller maxResults, a filter, fewer objects), or raise ABAP_ATLAS_TOOL_TIMEOUT_MS (0 disables it).",
+        }),
+      },
+    ],
+    isError: true,
+  };
+}
+
 function count(stream: unknown, referenced: boolean): void {
   const handle = stream as { ref?: () => void; unref?: () => void } | null | undefined;
   const method = referenced ? handle?.ref : handle?.unref;
@@ -258,24 +306,21 @@ export class RustServer {
         if (this.stderrLines.length > 10) this.stderrLines.shift();
       }
     });
+    const fail = (message: string): void => {
+      // A late exit or error from a child this server already let go must not clear the process it
+      // started afterwards.
+      if (this.child === started) this.failAll(message);
+    };
     started.stdin?.on("error", (problem) =>
-      this.failAll(`the Rust server stopped listening: ${problem.message}`),
+      fail(`the Rust server stopped listening: ${problem.message}`),
     );
     started.on("error", (problem) =>
-      this.failAll(`the Rust server could not be started: ${problem.message}`),
+      fail(`the Rust server could not be started: ${problem.message}`),
     );
-    started.on("exit", (code) =>
-      this.failAll(`the Rust server stopped (exit ${code ?? "signal"})`),
-    );
+    started.on("exit", (code) => fail(`the Rust server stopped (exit ${code ?? "signal"})`));
     started.unref();
     hold(started, false);
-    process.once("exit", () => {
-      try {
-        started.kill();
-      } catch {
-        /* already exited */
-      }
-    });
+    trackChild(started);
     return started;
   }
 
@@ -439,10 +484,34 @@ export class RustServer {
   }
 
   async callTool(name: string, argumentsValue: unknown): Promise<ToolAnswer> {
-    const result = (await this.request("tools/call", {
+    type RawToolResult =
+      { content?: unknown; structuredContent?: unknown; isError?: unknown } | undefined;
+    const pending = this.request("tools/call", {
       name,
       arguments: argumentsValue ?? {},
-    })) as { content?: unknown; structuredContent?: unknown; isError?: unknown } | undefined;
+    }) as Promise<RawToolResult>;
+    let result: RawToolResult;
+    const ceiling = toolTimeoutMs();
+    if (ceiling <= 0) {
+      result = await pending;
+    } else {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const expired = new Promise<"expired">((resolve) => {
+        timer = setTimeout(() => resolve("expired"), ceiling);
+      });
+      try {
+        const raced = await Promise.race([pending, expired]);
+        if (raced === "expired") {
+          // The Rust call keeps its waiter so a busy instance is not retired; the answer, if it
+          // arrives, is ignored by the settled race.
+          void pending.catch(() => undefined);
+          return timeoutAnswer(ceiling);
+        }
+        result = raced;
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
+      }
+    }
     // The Rust boundary owns the content blocks. Keep every typed block (text, image, audio,
     // resource_link, resource) and ignore only an item that is not a block at all; dropping a block
     // the model needs would turn a real answer into an empty one.
@@ -465,14 +534,10 @@ export class RustServer {
       log.warn("dropped malformed content item(s) from Rust tool result", { dropped });
     // `structuredContent` is any JSON value: an object, an array or a scalar is passed through as it
     // arrived, so the host can decide how to render it.
-    const hasStructured =
-      result !== undefined &&
-      result !== null &&
-      Object.prototype.hasOwnProperty.call(result, "structuredContent") &&
-      result.structuredContent !== undefined;
+    const structured = result?.structuredContent;
     return {
       content,
-      ...(hasStructured ? { structuredContent: result.structuredContent } : {}),
+      ...(structured !== undefined ? { structuredContent: structured } : {}),
       ...(result?.isError === true ? { isError: true } : {}),
     };
   }
@@ -511,7 +576,9 @@ export class RustServer {
       ok: boolean;
       csrfPrefix?: string;
       collections?: number;
-      error?: { code?: string; message?: string; nextAction?: string };
+      journal?: string | null;
+      backups?: string | null;
+      error?: string | { code?: string; message?: string; nextAction?: string };
     }>;
   }> {
     return (await this.request("atlas/doctor", {})) as {
@@ -525,7 +592,9 @@ export class RustServer {
         ok: boolean;
         csrfPrefix?: string;
         collections?: number;
-        error?: { code?: string; message?: string; nextAction?: string };
+        journal?: string | null;
+        backups?: string | null;
+        error?: string | { code?: string; message?: string; nextAction?: string };
       }>;
     };
   }
@@ -570,7 +639,10 @@ export class RustServer {
           /* ignore */
         }
         done();
-      }, 300).unref();
+      }, 300);
     });
+    const pending = [...this.waiters.values()];
+    this.waiters.clear();
+    for (const waiter of pending) waiter.reject(new Error("the Rust server was closed"));
   }
 }

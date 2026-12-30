@@ -31,13 +31,33 @@ function unsupportedCommand(value: string): never {
   process.exit(1);
 }
 
-const SERVE_FLAGS = ["--config", "--system", "--stdio", "--http"];
+interface CommandLine {
+  command: "doctor" | "serve" | "secret";
+  args: string[];
+}
 
-function isServeInvocation(argv: string[]): boolean {
-  if (argv.length === 0) return true;
-  const first = argv[0]!;
-  if (first === "serve") return true;
-  return SERVE_FLAGS.some((flag) => first === flag || first.startsWith(`${flag}=`));
+/**
+ * Picks the subcommand out of the arguments, allowing host flags before it.
+ *
+ * Returns the offending argument when no command can be read, instead of letting a positional word
+ * fall through to serve.
+ */
+function parseCommand(argv: string[]): CommandLine | string {
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (arg === "serve" || arg === "doctor" || arg === "secret") {
+      return { command: arg, args: argv.slice(i + 1) };
+    }
+    if (arg === "--config" || arg === "--system") {
+      const value = argv[i + 1];
+      if (value !== undefined && !value.startsWith("--")) i += 1;
+      continue;
+    }
+    if (arg.startsWith("--config=") || arg.startsWith("--system=")) continue;
+    if (arg === "--stdio" || arg === "--http") continue;
+    return arg;
+  }
+  return { command: "serve", args: [] };
 }
 
 /**
@@ -98,14 +118,20 @@ async function doctor(
     );
     for (const sys of report.systems) {
       process.stdout.write(`policy ${sys.id} (${sys.mode}): ${sys.policySummary}\n`);
+      if (sys.journal) process.stdout.write(`journal ${sys.id}: ${sys.journal}\n`);
+      if (sys.backups) process.stdout.write(`backups ${sys.id}: ${sys.backups}\n`);
       if (sys.ok) {
         process.stdout.write(
           `ok   ${sys.id} (${sys.mode}, client ${sys.client}): csrf ${sys.csrfPrefix ?? ""}..., ${sys.collections ?? 0} collections\n`,
         );
       } else {
-        const msg = sys.error?.code
-          ? `${sys.error.code}: ${sys.error.message ?? ""}`
-          : (sys.error?.message ?? "failed");
+        const error = sys.error;
+        const msg =
+          typeof error === "string"
+            ? error
+            : error?.code
+              ? `${error.code}: ${error.message ?? ""}`
+              : (error?.message ?? "failed");
         process.stdout.write(`fail ${sys.id}: ${msg}\n`);
       }
     }
@@ -129,6 +155,25 @@ function stripHostFlags(args: string[]): string[] {
     out.push(arg);
   }
   return out;
+}
+
+/** Reads `--flag value` or `--flag=value` from the arguments, preserving their order. */
+function flagValue(argv: string[], flag: string): { value?: string; missing: boolean } {
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (arg === flag) {
+      const value = argv[i + 1];
+      if (value === undefined || value.startsWith("--")) {
+        return { missing: true };
+      }
+      return { value, missing: false };
+    }
+    if (arg.startsWith(`${flag}=`)) {
+      const value = arg.slice(flag.length + 1);
+      return { value: value || undefined, missing: value.length === 0 };
+    }
+  }
+  return { missing: false };
 }
 
 async function secretCommand(args: string[], configPath: string | undefined): Promise<number> {
@@ -165,26 +210,25 @@ export async function run(): Promise<void> {
   if (argv[0] === "--version" || argv[0] === "-V") {
     unsupportedCommand(argv[0]);
   }
-  const first = argv[0];
-  const known =
-    first === undefined || first === "serve" || first === "doctor" || first === "secret";
-  if (!known && !isServeInvocation(argv)) {
-    unsupportedCommand(first);
+  const parsed = parseCommand(argv);
+  if (typeof parsed === "string") unsupportedCommand(parsed);
+  const { command, args } = parsed;
+  const configFlag = flagValue(argv, "--config");
+  if (configFlag.missing) {
+    process.stderr.write("abap-atlas: --config needs a path\n");
+    process.exit(1);
   }
-  const command: "doctor" | "serve" | "secret" =
-    first === "doctor" || first === "secret" ? first : "serve";
-  const configIndex = argv.indexOf("--config");
-  const configPath = configIndex >= 0 ? argv[configIndex + 1] : undefined;
-  const systemIndex = argv.indexOf("--system");
-  const systemId = systemIndex >= 0 ? argv[systemIndex + 1] : undefined;
-  if (systemIndex >= 0 && (!systemId || systemId.startsWith("--"))) {
+  const configPath = configFlag.value;
+  const systemFlag = flagValue(argv, "--system");
+  if (systemFlag.missing) {
     process.stderr.write("abap-atlas: --system needs a system id\n");
     process.exit(1);
   }
+  const systemId = systemFlag.value;
 
   if (command === "secret") {
     try {
-      const code = await secretCommand(argv.slice(1), configPath);
+      const code = await secretCommand(args, configPath);
       process.exit(code);
     } catch (error) {
       process.stderr.write(
@@ -237,16 +281,7 @@ export async function run(): Promise<void> {
     instances.delete(instance);
     void instance.close().catch(() => undefined);
   };
-  const makeRustServer = (bearer?: string): RustServer => {
-    if (bearer) {
-      const existing = bearerCache.get(bearer);
-      if (existing) {
-        // Refresh recency: the map's insertion order is the LRU order.
-        bearerCache.delete(bearer);
-        bearerCache.set(bearer, existing);
-        return existing;
-      }
-    }
+  const createRustServer = (bearer?: string): RustServer => {
     const instance = new RustServer({
       configPath: loaded.path,
       ...(systemId ? { systemId } : {}),
@@ -255,19 +290,31 @@ export async function run(): Promise<void> {
       ...(bearer ? { forwardedBearer: bearer } : {}),
     });
     instances.add(instance);
-    if (bearer) {
-      bearerCache.set(bearer, instance);
-      // Evict idle entries over the cap; a server with a request in flight is left until it is idle.
-      for (const [token, candidate] of bearerCache) {
-        if (bearerCache.size <= MAX_FORWARDED_SERVERS) break;
-        if (token === bearer || candidate.busy()) continue;
-        bearerCache.delete(token);
-        retire(candidate);
-      }
+    return instance;
+  };
+  const sharedRust = createRustServer();
+  const makeRustServer = (bearer?: string): RustServer => {
+    // No forwarded token means the shared identity: reusing it keeps one native process instead of
+    // starting (and retaining) a new one for every request that carries no bearer.
+    if (!bearer) return sharedRust;
+    const existing = bearerCache.get(bearer);
+    if (existing) {
+      // Refresh recency: the map's insertion order is the LRU order.
+      bearerCache.delete(bearer);
+      bearerCache.set(bearer, existing);
+      return existing;
+    }
+    const instance = createRustServer(bearer);
+    bearerCache.set(bearer, instance);
+    // Evict idle entries over the cap; a server with a request in flight is left until it is idle.
+    for (const [token, candidate] of bearerCache) {
+      if (bearerCache.size <= MAX_FORWARDED_SERVERS) break;
+      if (token === bearer || candidate.busy()) continue;
+      bearerCache.delete(token);
+      retire(candidate);
     }
     return instance;
   };
-  const sharedRust = makeRustServer();
 
   const shutdown = async (signal: string): Promise<void> => {
     log.info("shutting down", { signal });
@@ -279,6 +326,8 @@ export async function run(): Promise<void> {
 
   if (transport === "http") {
     const apiKey = await resolveInboundApiKey(loaded.config);
+    // Validate the native binary and the full configuration before the listener accepts traffic.
+    await sharedRust.ensureInitialized();
     const handle = await serveHttp({
       config: loaded.config,
       ...(loaded.config.server.forwardBearer

@@ -8,7 +8,7 @@ The format every Markdown file in this repository follows. `npm run md` enforces
 | Class | Files | Job |
 | --- | --- | --- |
 | Entry | `README.md` | what it is, how to install and connect, what it can and cannot do |
-| Reference | `docs/CONFIGURATION.md`, `docs/ARCHITECTURE.md`, `docs/DEVELOPMENT.md`, `docs/MARKDOWN-STYLE.md` | one question each, answered by lookup |
+| Reference | `docs/CONFIGURATION.md`, `docs/ARCHITECTURE.md`, `docs/DIAGRAMS.md`, `docs/CAPABILITY.md`, `docs/DEVELOPMENT.md`, `docs/MARKDOWN-STYLE.md` | one question each, answered by lookup |
 | Policy | `SECURITY.md`, `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md` | what a person may expect and must do |
 
 A document states what exists and what does not. It does not describe intent, rationale, options that
@@ -54,7 +54,8 @@ answers. Last section: where the related facts live.
 
 ### 2.3 `CONTRIBUTING.md`
 
-`Set up`, `What to send`, `Rules the code follows`, `Tests`, `Documentation`, `Code style`, `Licence`.
+`Setup`, `What to send`, `Rules the code follows`, `Verification`, `Documentation`, `Repository
+settings`, `Code style`, `Licence`.
 
 ## 3. Typography
 
