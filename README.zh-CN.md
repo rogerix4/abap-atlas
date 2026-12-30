@@ -278,13 +278,14 @@ action 留在原名下，把写和删放在 `<tool>_write` / `<tool>_delete`。�
 npm install
 npm run build      # 把 src/ 编译到 dist/
 npm run check      # 类型检查 src/ 与 gates/
-npm run gates      # 架构门禁与文档检查
+npm run gates      # 架构门禁
 npm run doctor     # 连每个已配置的系统并打印其策略
 ```
 
-`npm run gates` 跑本仓库保留的静态检查，`npm run verify` 再加上 `check`，`prepublishOnly` 按发布顺序
-跑完整套。一次改动必须满足的规则在 `CONTRIBUTING.md`（随源码一并公开）；目录结构与新增
-工具的规则在 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)。
+`npm run gates` 只跑架构门禁，`npm run verify` 再加上 `check`，`prepublishOnly` 按发布顺序跑完整套。
+格式与隐私检查由维护流水线负责，不在本仓阻断。一次改动必须满足的规则在
+`CONTRIBUTING.md`（随源码一并公开）；目录结构与新增工具的规则在
+[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)。
 
 ## 7. 文档
 
@@ -293,7 +294,6 @@ npm run doctor     # 连每个已配置的系统并打印其策略
 - [docs/DIAGRAMS.zh-CN.md](docs/DIAGRAMS.zh-CN.md)：分层、写入流程、路由、bridge 与其他流程的图。
 - [docs/CAPABILITY.zh-CN.md](docs/CAPABILITY.zh-CN.md)：能力矩阵，逐个工具、逐个版本。
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)：目录结构、新增能力、检查项。
-- [docs/MARKDOWN-STYLE.md](docs/MARKDOWN-STYLE.md)：每个 Markdown 文件的格式。
 - `CONTRIBUTING.md`（随源码一并公开）：环境搭建与一次改动遵循的规则。
 - [SECURITY.md](SECURITY.md)：支持的版本、漏洞报告方式、威胁模型。
 

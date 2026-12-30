@@ -53,17 +53,38 @@ It does not automate Eclipse or the SAP GUI; the bridge exists only where ADT pu
 7. The journal is an index: no source text, token or credential in a line; delete backups go to the
    per-system store under `store.root`.
 
+## Maintenance rules (maintainer bot and its workers)
+
+Before a change, check each item and keep the evidence:
+
+1. **Performance**: measure it. Name the command and the before and after numbers.
+2. **Regression risk**: old tests keep passing, and changed behaviour gets a test that fails without
+   the change; use a parity check where an existing path has to keep its answer. A change introduces
+   no new bug.
+3. **Token cost**: tool text, error messages and documents stay as short as the fact allows; the
+   same fact is written once.
+4. **Extensibility and maintainability**: the change fits the existing layers and leaves one home
+   for one fact.
+5. **Uncertain facts**: read the authoritative source and cite it in the comment or the answer.
+
+Documentation weights function over description: a document states what exists, what it refuses and
+what it proves. Formatting and privacy checks run in the maintenance pipeline, not in this
+repository, and do not block a merge or a release here.
+
+A behaviour change adds or adjusts tests and never weakens an old test. Version, `CHANGELOG.md`,
+commit and push belong to the maintenance pipeline; a write to a remote needs owner approval. Do not
+write private facts (host, system id, user, credential).
+
 ## Commands
 
 | Command | What it does |
 | --- | --- |
 | `npm run build` | compile `src/` to `dist/` and copy the `native` asset tree |
 | `npm run check` | typecheck `src/` and `gates/` |
-| `npm run gates` | static gates: `arch:gate` and `md` |
+| `npm run gates` | static gate: `arch:gate` (the import graph) |
 | `npm run verify` | `check` + `gates` |
-| `npm run lint` / `format:check` | ESLint / Prettier |
+| `npm run lint` | ESLint |
 | `npm run doctor` | print each configured system's effective policy |
-| `npm run md` / `arch:gate` | Markdown rules / import graph |
 
 ## Documents
 
@@ -74,7 +95,6 @@ It does not automate Eclipse or the SAP GUI; the bridge exists only where ADT pu
 | `docs/ARCHITECTURE.md` | which module answers a call and which invariant it holds |
 | `docs/DIAGRAMS.md` | the same structure and sequences, drawn |
 | `docs/DEVELOPMENT.md` | layout, adding a capability, the checks |
-| `docs/MARKDOWN-STYLE.md` | the format of every Markdown file |
 | `README.zh-CN.md`, `docs/*.zh-CN.md` | the Simplified Chinese versions |
 | `CONTRIBUTING.md` | how to send a change |
 | `SECURITY.md` | supported versions, reporting, threat model |

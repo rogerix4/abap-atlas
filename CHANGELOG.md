@@ -46,6 +46,13 @@ Notable changes to this package, newest first. The format follows
   `README.zh-CN.md`, `SECURITY.md`, `abap-atlas.config.example.jsonc` and `gates/md-check.ts`.
 - `package.json` keywords updated toward the current skill/agent positioning.
 
+- Development dependency `minimatch` updated from 11.0.20 to 11.0.31 (Dependabot PR #15).
+
+### Added
+
+- Capability poster asset under `images/capability-poster.png` (`.gitignore` no longer ignores a
+  `capability-poster.png` at the repository root).
+
 ### Fixed
 
 - MCP tool results now always carry a schema-conforming `structuredContent` object for every tool that

@@ -7,8 +7,8 @@ Describe the change in one paragraph. Name the tool, action or document it touch
 ## Evidence
 
 - [ ] `npm run check` passes
-- [ ] `npm run lint` and `npm run format:check` pass
-- [ ] `npm run md` reports 0 problems
+- [ ] `npm run gates` passes
+- [ ] `npm run lint` passes
 
 For a change that needs a live system, state the release, what was called, what came back and what
 changed. Do not paste credentials, customer object names or system identifiers.

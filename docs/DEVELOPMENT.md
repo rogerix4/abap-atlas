@@ -20,7 +20,7 @@ src/
   core/               thin host concerns: config discovery, inbound JWT auth, HTTP server
   kernel/             errors, Node HTTP/HTTPS outbound transport, log, version, native IPC
   native/<platform>/  the published native server and its manifest
-gates/                static checks: the import graph and the Markdown rules
+gates/                static checks: the import graph
 scripts/              build tooling: compiles the tree and copies `src/native` into `dist`
 docs/                 public reference
 ```
@@ -30,8 +30,8 @@ docs/                 public reference
 | `src/` | the thin host | compiled into `dist/` |
 | `src/native/` | the native server and its manifest | yes, as `dist/native/` |
 | `dist/` | compiled host and the copied native tree | yes |
-| `gates/` | `arch-gate`, `md-check` | no |
-| `scripts/` | `build.mjs`, `manifest.mjs`, `capability-audit.mjs` | no |
+| `gates/` | `arch-gate` | no |
+| `scripts/` | `build.mjs`, `manifest.mjs` | no |
 
 The native manifest is **written by the build that produces the binary**, not here: it carries that
 build's `builtAt`, the compiler, the target triple and the digest of every file that ships.
@@ -39,8 +39,9 @@ build's `builtAt`, the compiler, the target triple and the digest of every file 
 instead of on a user's machine. A build that produces only the working copy writes no manifest,
 because a manifest describes what ships.
 
-`npm run check` typechecks the host and the gates, and `npm run gates` runs them; `prepublishOnly`
-runs the whole sequence in release order.
+`npm run check` typechecks the host and the gates, and `npm run gates` runs the architecture gate;
+`prepublishOnly` runs the whole sequence in release order. Formatting and privacy checks run in the
+maintenance pipeline, not in this repository.
 
 ## 2. Changing a tool
 
@@ -53,16 +54,13 @@ What a change has to update here is the part a user reads and the part that is v
    so an incomplete set is visible before a client is accepted.
 2. **The documentation of what a user sees**: `README.md`, the capability matrix in
    `docs/CAPABILITY.md` (and its zh-CN pair), and a key in `docs/CONFIGURATION.md` when the
-   capability adds one. `npm run audit:capability` reads that matrix against the catalogue of a
-   build (`../abap-atlas-core/crates/atlas-capability/tests/fixtures/catalog.json` beside a core
-   checkout, or `--catalog` to name another): a tool that is gone, an `action=` the tool before it
-   does not serve, a row that lost a column and a row present in one language only are all refused
-   there; none of them turns the Markdown gate red.
+   capability adds one. A change that adds, renames or removes a tool or action updates the matrix
+   in the same change; the documentation audit belongs to the maintenance pipeline.
 3. **The repository instructions** an agent reads: `AGENTS.md`, the repository's only agent
    instruction file.
 
-`npm run verify` (typecheck, architecture gate, Markdown gate) is the gate every change passes
-before it is committed.
+`npm run verify` (typecheck, architecture gate) is the gate every change passes before it is
+committed.
 
 ### 2.1 Compatibility with abap-atlas-skill
 
@@ -154,7 +152,7 @@ the package.
 
 ## 5. Writing documentation
 
-[docs/MARKDOWN-STYLE.md](MARKDOWN-STYLE.md) is the format standard: structure, headings, tables,
-code fences, links, terminology and privacy. Write to that standard first, then write the content.
 Every document states what the server does and does not do; it does not describe intent, rationale or
-history.
+history. Write it in English; a translation sits beside the original with `.zh-CN.md` appended to the
+same name. Formatting and privacy checks belong to the maintenance pipeline and do not block a change
+in this repository.

@@ -307,13 +307,14 @@ section of [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 npm install
 npm run build      # compile src/ into dist/
 npm run check      # typecheck src/ and gates/
-npm run gates      # architecture gate and documentation checks
+npm run gates      # architecture gate
 npm run doctor     # connect to every configured system and print its policy
 ```
 
-`npm run gates` runs the static checks this repository still carries, `npm run verify` adds
-`check`, and `prepublishOnly` runs the whole sequence in release order. The rules a change must satisfy are in
-`CONTRIBUTING.md` (published with the source); the layout and the rules for adding a tool are in
+`npm run gates` runs the architecture gate, `npm run verify` adds `check`, and `prepublishOnly`
+runs the whole sequence in release order. Formatting and privacy checks run in the maintenance
+pipeline, not in this repository. The rules a change must satisfy are in `CONTRIBUTING.md`
+(published with the source); the layout and the rules for adding a tool are in
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ## 7. Documents
@@ -327,7 +328,6 @@ npm run doctor     # connect to every configured system and print its policy
 - [docs/CAPABILITY.md](docs/CAPABILITY.md): the capability matrix, tool by tool and release by
   release.
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): layout, adding a capability, the checks.
-- [docs/MARKDOWN-STYLE.md](docs/MARKDOWN-STYLE.md): the format of every Markdown file.
 - Simplified Chinese versions: [README.zh-CN.md](README.zh-CN.md),
   [docs/CONFIGURATION.zh-CN.md](docs/CONFIGURATION.zh-CN.md),
   [docs/ARCHITECTURE.zh-CN.md](docs/ARCHITECTURE.zh-CN.md),

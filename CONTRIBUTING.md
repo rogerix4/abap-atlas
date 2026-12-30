@@ -9,11 +9,11 @@ keep those two true.
 ```bash
 npm install
 npm run check      # typecheck src/ and gates/
-npm run md         # documentation checks
+npm run gates      # architecture gate
 ```
 
 None of these commands needs an SAP system. `npm run check` must pass on a clean checkout: it
-typechecks the sources and the documentation tooling.
+typechecks the sources and the gates.
 
 Console output is deliberately ASCII-only. Node writes UTF-8, while a Windows console decodes those
 bytes with its own OEM code page unless UTF-8 is enabled, which renders non-ASCII text as garbage.
@@ -74,14 +74,10 @@ in `$TMP`.
 
 ## 5. Documentation
 
-- [docs/MARKDOWN-STYLE.md](docs/MARKDOWN-STYLE.md) is the format standard for every Markdown file in
-  this repository: structure, headings, tables, code fences, links, terminology and privacy. Write to
-  that standard first, then write the content.
 - Source code, comments, fixtures and configuration are English only. Documentation is written in
   English; a translation sits beside the original with `.zh-CN.md` appended to the same name.
-- `npm run md` is the gate. It rejects em dashes in prose, code fences without a language, heading
-  levels that skip, local absolute paths, broken relative links and tables whose separator disagrees
-  with the header. It must report zero problems.
+- Documentation states what the server does and does not do. Formatting and privacy checks belong to
+  the maintenance pipeline, not to this repository, and do not block a merge or a release.
 
 ## 6. Repository settings
 
@@ -96,8 +92,8 @@ repository:
 | Private vulnerability reporting     | Settings > Code security | the address `SECURITY.md` points at |
 | Code scanning                       | Settings > Code security | the CodeQL workflow writes its results here |
 
-`npm audit --omit=dev --audit-level=high`, ESLint, Prettier and CodeQL run in CI; they do not replace
-the repository switches above.
+`npm audit --omit=dev --audit-level=high`, ESLint and CodeQL run in CI; they do not replace the
+repository switches above.
 
 ## 7. Code style
 
