@@ -86,7 +86,9 @@ protect a system from someone who is allowed to change it.
 - `writeObjects` defaults to `Z*` and `Y*`, so create, change and delete address customer objects only
   even when a tool knows a name but cannot read its package. It is checked at the tool entry, at the
   write gate and at the write primitive; the `$TMP` objects this server creates for its bridge are
-  exempt by name.
+  exempt by name. A lock object (`ENQU`) is the exception to the `Z*`/`Y*` patterns: SAP requires an
+  `E` prefix, so only the customer namespace `EY*`/`EZ*` is accepted and any other `E*` name is refused
+  before sending.
 - A deleted object is backed up as AFF files under the operating system's temporary directory and
   read once more afterwards, so an accidental remnant is reported as a remnant.
 - Outbound credentials live in the encrypted local store (`adt_auth_login` / `secret set`), inbound

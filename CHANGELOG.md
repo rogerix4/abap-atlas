@@ -4,6 +4,28 @@ Notable changes to this package, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version numbers follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.10] - 2027-01-01
+
+### Changed
+
+- Host architecture refactored into focused objects with a protocol-neutral `ToolRuntime`/`CoreAdmin`/`CoreBackend` seam: `src/backend` holds the Rust core backend and pool, `src/kernel` owns logging, outbound HTTP, native binary/process spawning, JSON-RPC, browser launch and the core contract, while `src/core` holds configuration, JWT/JWKS, CORS/inbound hardening and the HTTP listener; `src/mcp` and the CLI depend on the seam.
+- Added an offline `node:test` characterization suite (`test/`, 55 tests) covering config, auth/JWT, outbound HTTP, HTTP hardening, MCP, native binary/IPC, CLI/host runner, backend pool, logging and the architecture gate; `npm run verify` now runs `check`, `check:test`, `gates` and `test`.
+- Capability-sweep behaviour alignment across the bridge and server: AFF read rejects undeclared file names before any request; 7.50 table types are read through the dictionary in the ADT vocabulary (`typeKind`/`accessType`/`keyDefinition`/`keyKind`, normalized lengths, `keyComponents`, `initialRowCount`); 7.50 package create shares the release preflight before the bridge; lock objects use the customer namespace `EY*`/`EZ*`, refuse existing names, report and roll back `TADIR` registration failures, and remove TADIR-less orphans with a read-back witness; `WORKINGAREA.DELETE` fallback and enhancement/inactive cleanup; DDIC name-resolution fields (`resolvedType`/`resolvedTypeLabel`/`typeNote`) and neutral `E_SAP` wording for invalid DDLS sources.
+- CDS, code-intelligence and data fixes: shared `StatementPlan` / parenthesis repair on both freestyle and DDIC fallback routes, insertion position fragments and upper-cased `patternKey`, logpoint URI normalization to `/source/main` and include candidates, `path`/`paths` precedence in dictionary reads, full annotation-definition collection reads with bounded XML, migration logs by `logId`, discovery gating for quickfixes, and `E_NOT_ADVERTISED` for unadvertised capabilities.
+- Documentation synced with the measured behaviour on both releases: `README.md` / `README.zh-CN.md`, `SECURITY.md`, `docs/ARCHITECTURE.md` / `.zh-CN.md`, `docs/CONFIGURATION.md` / `.zh-CN.md`, and `docs/CAPABILITY.md` / `.zh-CN.md`, including the 7.50 `TADIR` row retention and blank `DELFLAG` wording.
+- Native server rebuilt for `win32-x64` and `linux-x64` (`src/native`) from the current core source.
+- Source and test files formatted with Prettier; privacy fixtures use synthetic non-private host/client literals so the public privacy scan reports 0 hits.
+
+### Added
+
+- TypeScript core seam (`src/kernel/core-contract.ts`) and backend implementations (`src/backend/rust-backend.ts`, `src/backend/backend-pool.ts`).
+- Architecture gate extended with backend and engine layers.
+
+### Fixed
+
+- Lock-object read on 8.16 falls back to the bridge dictionary read on timeout, 5xx or transport errors while keeping 404 as `E_NOT_FOUND`; lock-object delete verifies definition and generated lock modules are gone.
+- Content-read and write-readback edge cases from the capability sweep (table type key components, related objects collection, migration log template expansion, quickfix discovery gate, package create request handling).
+
 ## [1.1.9] - 2026-12-30
 
 ### Changed

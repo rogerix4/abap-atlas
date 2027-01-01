@@ -1,6 +1,6 @@
 {
   "name": "abap-atlas",
-  "version": "1.1.9",
+  "version": "1.1.10",
   "description": "MCP server for SAP ABAP over ADT: objects, quality gates, transports, diagnostics, data",
   "type": "module",
   "license": "PolyForm-Noncommercial-1.0.0",
@@ -66,8 +66,10 @@
     "doctor": "tsx src/index.ts doctor",
     "arch:gate": "tsx gates/arch-gate.ts",
     "lint": "eslint .",
+    "test": "node test/run.mjs",
+    "check:test": "tsc -p tsconfig.test.json",
     "gates": "npm run arch:gate",
-    "verify": "npm run check && npm run gates",
+    "verify": "npm run check && npm run check:test && npm run gates && npm run test",
     "prepublishOnly": "npm run lint && npm run verify",
     "prepack": "npm run build"
   },

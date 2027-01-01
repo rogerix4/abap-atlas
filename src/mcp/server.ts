@@ -1,24 +1,24 @@
 /**
  * Thin MCP server adapter.
  *
- * The native Rust server owns the entire tool catalogue, resources, prompts, SAP protocol, policy
+ * The core backend owns the entire tool catalogue, resources, prompts, SAP protocol, policy
  * gates, and execution. This file binds the MCP transport (stdio or Streamable HTTP) to a
- * `RustServer` instance.
+ * `ToolRuntime` from the core contract, whatever object implements it.
  */
 import { McpServer } from "@modelcontextprotocol/server";
 
+import type { ToolRuntime } from "../kernel/core-contract.js";
 import { attachLogSink, notificationLevel } from "../kernel/log.js";
-import type { RustServer } from "../kernel/rust-server.js";
 import { serverVersion } from "../kernel/version.js";
 
 interface ServerContext {
   serverName: string;
-  rust: RustServer;
+  rust: ToolRuntime;
 }
 
 export async function createServer(context: ServerContext): Promise<McpServer> {
   const { serverName, rust } = context;
-  const init = (await rust.ensureInitialized()) as { instructions?: unknown } | undefined;
+  const init = await rust.ensureInitialized();
   const instructions = typeof init?.instructions === "string" ? init.instructions : undefined;
   const server = new McpServer(
     { name: serverName, version: serverVersion() },

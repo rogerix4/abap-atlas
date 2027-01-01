@@ -108,10 +108,12 @@ Three more switches name the other irreversible actions, and they start off the 
 | `allowTadirDelete` | `false` | removing a `TADIR` row that is not a local `$TMP` one (`adt_tadir_sweep` with `dryRun=false`, `adt_object_delete` with `purgeOrphan`) |
 
 `allowTadirDelete` follows the split SAP itself makes. A `$TMP` row goes with its object, and a row
-of a package that records changes is only flagged deleted (`DELFLAG = 'X'`) - SAP's own delete does
-that, and the release of the request that owns it settles the row. With the switch on the sweep and
-the purge try such a row too, but the organiser's own interface still refuses to delete it (`TR 024`
-- the row belongs to a package that records changes), so it stays flagged and the answer says so.
+of a package that records changes is retained until the release of the request that owns it settles
+it - usually, and measured on 8.16, only marked deleted with `DELFLAG = 'X'`; on 7.50 some delete
+paths (measured: ADT object delete and package delete) can leave the row with a blank `DELFLAG`.
+With the switch on the sweep and the purge try such a row too, but the organiser's own interface
+still refuses to delete it (`TR 024` - the row belongs to a package that records changes), so the
+row stays (flagged or blank as SAP left it) and the answer says so.
 Neither path removes a row whose object still exists: the sweep and the
 purge ask the object's own storage, and the answer says so when the object is still there. A sweep
 that removes rows also asks for a second confirmation, `confirm` repeating `namePattern`; nothing
@@ -255,7 +257,7 @@ These keys decide *where* an allowed write may land and *what it may be called*.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `writePackages` | `["$TMP", "Z*", "Y*"]` | Shell-style allowlist. Reads are never limited by it. |
-| `writeObjects` | `["Z*", "Y*"]` | What a create, change or delete may be **named**, matched like `writePackages`. The package list answers where an object lives; this key answers what it is called, which matters when a tool changes an object it did not create (class methods, text elements, enhancements) and knows the name but cannot read the package. `["*"]` opens the dimension; an empty list allows nothing. A namespaced object (`/NS/CL_X`) does not start with `Z`, so a deployment that writes into a namespace lists its pattern (for example `/NS/*`). Reads and activation are never limited; the `$TMP` objects this server creates for its bridge are exempt by name. |
+| `writeObjects` | `["Z*", "Y*"]` | What a create, change or delete may be **named**, matched like `writePackages`. The package list answers where an object lives; this key answers what it is called, which matters when a tool changes an object it did not create (class methods, text elements, enhancements) and knows the name but cannot read the package. `["*"]` opens the dimension; an empty list allows nothing. A namespaced object (`/NS/CL_X`) does not start with `Z`, so a deployment that writes into a namespace lists its pattern (for example `/NS/*`). Reads and activation are never limited; the `$TMP` objects this server creates for its bridge are exempt by name. A lock object (`ENQU`) is exempt from the `Z*`/`Y*` patterns only in the customer lock-object namespace `EY*`/`EZ*`: SAP requires a lock-object name to begin with `E`, and any other `E*` name (SAP's namespace, such as `EC*`) is refused with `E_OBJECT_FORBIDDEN` before sending. |
 | `allowedDestinations` | `[]` | Which systems this policy may be used against, matched like `writePackages`. Empty means every system the configuration declares. |
 | `allowedTransportRequests` | `["*"]` | Request ids a write may be recorded in, matched like `writePackages`. Checked when a call names a request, so an unusable request is refused before the save instead of failing halfway through. The default is the wildcard the official ADT MCP server fixes this dimension to (`ADTMCPServer.updateAllowlistConfig` writes `Set.of("*")`). |
 | `allowedNamespaces` | `["*"]` | Namespaces (`/NS/`) an object name or a namespaced package may use. `*` allows all, an exact value allows that one, and a pattern works only when it contains `/*`. `[]` also means "any", so an existing configuration is unaffected. |
@@ -695,13 +697,13 @@ widens that.
 | `E_CAPABILITY_DISABLED` | the switch is off |
 | `E_MODE_FORBIDDEN` | the capability is not in the mode whitelist; target a `dev` system |
 | `E_PACKAGE_FORBIDDEN` | the target package is outside `writePackages` |
-| `E_OBJECT_FORBIDDEN` | the object **name** is outside `writeObjects`: a standard object cannot be created, changed or deleted here |
+| `E_OBJECT_FORBIDDEN` | the object **name** is outside `writeObjects`: a standard object cannot be created, changed or deleted here. A lock object (`ENQU`) must be in the customer namespace `EY*`/`EZ*`; any other `E*` name is refused here before sending |
 | `E_DESTINATION_FORBIDDEN` | the system is outside `allowedDestinations` |
 | `E_TRANSPORT_FORBIDDEN` | the named request is outside `allowedTransportRequests` |
 | `E_TRANSPORT_ORPHAN` | the object is locked in `TLOCK` by a request that no longer exists (`TK 117`): another request number will not help, the lock row has to be removed in the system (SE16 table `TLOCK`, SAP note 999668). A function module inherits its group's lock, so every create or change under that group is refused this way |
 | `E_NAMESPACE_FORBIDDEN` | the namespace of the object or package is outside `allowedNamespaces` |
-| `E_CAPABILITY_MISSING` | the system does not advertise the ADT collection, or an optional component is not installed. `details.reason` says which: `collection-missing`, `index-inactive` (`sapCode` names it, e.g. `SRIS_SEARCH 006`), `index-refused`, `service-inactive`, `name-contract-missing` |
-| `E_NOT_ADVERTISED` | the path is not in this system's discovery document: a typo, or the wrong system. A release that lacks the feature answers `E_CAPABILITY_MISSING` instead |
+| `E_NOT_ADVERTISED` | the path is not in this system's discovery document, or the release lacks the capability or template. No request is sent. A typo, the wrong system, or a release/optional component without the feature all answer this code; `details.reason` may say which: `collection-missing`, `index-inactive` (`sapCode` names it, e.g. `SRIS_SEARCH 006`), `index-refused`, `service-inactive`, `name-contract-missing` |
+| `E_CAPABILITY_MISSING` | historical code retained in the host error union; it is not produced for a missing capability or template. A release that lacks one answers `E_NOT_ADVERTISED` |
 | `E_LOCKED` | another session holds the object lock and the answer names the holder. `adt_lock action=probe` asks again; `action=gc_run` releases the locks this process holds |
 | `E_TRANSPORT_REQUIRED` | the package records changes and no request was given; the answer lists the requests the package offers |
 | `E_TRANSPORT_LOCKED` | the object is already recorded in an open request, and the organiser accepts it only there; the answer names that request |

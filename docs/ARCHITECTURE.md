@@ -232,7 +232,7 @@ and, in the private core repository, `KNOWN_CODES` and the `ErrorCode` variants 
 `crates/atlas-server/src/serve.rs` together with the handler literals under `crates/atlas-server/src/`
 and `crates/atlas-core/src/`. A code declared in a list that no handler writes today cannot be the
 `code` of an answer: the host union still names codes no host path constructs (for example
-`E_TRANSPORT_FORBIDDEN`, `E_VERIFY_MISMATCH` and `E_BRIDGE_STALE`), and `KNOWN_CODES` recognises
+`E_CAPABILITY_MISSING`, `E_TRANSPORT_FORBIDDEN`, `E_VERIFY_MISMATCH` and `E_BRIDGE_STALE`), and `KNOWN_CODES` recognises
 tokens no handler writes today (`E_TRANSPORT_LOCKED`, `E_TRANSPORT_ORPHAN`, `E_DUMP_NOT_FOUND`,
 `E_INVALID_KEY`, `E_UNKNOWN_OPERATION`); the bridge's dump and unknown-operation paths translate
 `E_DUMP_NOT_FOUND`, `E_INVALID_KEY` and `E_UNKNOWN_OPERATION` to `E_NOT_FOUND` and `E_BRIDGE` before
@@ -242,7 +242,7 @@ the answer is built.
 | --- | --- |
 | the call's own shape | `E_ARGUMENTS`, `E_INVALID_ARGUMENT`, `E_CONFIRMATION`, `E_UNKNOWN_SYSTEM`, `E_UNKNOWN` |
 | the call's lifecycle or this server's own state | `E_CANCELLED`, `E_SESSION_BUSY`, `E_IO` |
-| this deployment's policy | `E_POLICY`, `E_CAPABILITY_DISABLED`, `E_CAPABILITY_MISSING`, `E_MODE_FORBIDDEN`, `E_OBJECT_FORBIDDEN`, `E_PACKAGE_FORBIDDEN`, `E_NAMESPACE_FORBIDDEN`, `E_DESTINATION_FORBIDDEN` |
+| this deployment's policy | `E_POLICY`, `E_CAPABILITY_DISABLED`, `E_MODE_FORBIDDEN`, `E_OBJECT_FORBIDDEN`, `E_PACKAGE_FORBIDDEN`, `E_NAMESPACE_FORBIDDEN`, `E_DESTINATION_FORBIDDEN` |
 | the object lock | `E_LOCKED` |
 | the transport organiser | `E_TRANSPORT_REQUIRED`, `E_TRANSPORT_CONSENT`, `E_TRANSPORT_RELEASED`, `E_TRANSPORT_TASK`, `E_TRANSPORT_CHECK`, `E_SOLMAN` |
 | the ABAP system's answer | `E_SAP`, `E_REMOTE`, `E_AUTH`, `E_AUTH_NEEDED`, `E_AUTH_REJECTED`, `E_NOT_FOUND`, `E_NOT_ADVERTISED`, `E_SQL_REFUSED`, `E_SQL_UNSUPPORTED`, `E_PAYLOAD`, `E_BRIDGE`, `E_ACTIVATION`, `E_UNSUPPORTED`, `E_NOT_EDITABLE`, `E_SESSION`, `E_CSRF`, `E_RATE_LIMITED` |
@@ -256,7 +256,9 @@ answer `E_AUTH`, `423` answers `E_LOCKED`, every other status answers `E_REMOTE`
 carries `details.expected`; a policy refusal carries `details.gate` with the key that decided it. A
 message that quotes another refusal keeps only the quoted sentence's first line, so the outer remedy is
 what ends the text. `E_TOOL_ERROR` is the boundary's fallback and means a refusal whose producer named
-no code.
+no code. A release or optional component that lacks the advertised collection, capability or template
+answers `E_NOT_ADVERTISED` before sending; `E_CAPABILITY_MISSING` is historical and no handler produces
+it for a missing capability.
 
 `E_INTERNAL` means a defect in this server, not a system answer: the host assigns it to a plain
 JavaScript error that escaped the tool boundary, and the native server to an internal answer that did

@@ -1,21 +1,35 @@
 /**
  * The layer rules, checked on the import graph.
  *
- * `docs/ARCHITECTURE.md` states the direction: `mcp` and `core` use `kernel`, `cli` wires them
- * together, and `kernel` sits at the bottom. A diagram nobody checks drifts, and the drift is
- * invisible until a module is imported from two sides and the reviewer notices a cycle. Two rules
- * are checked here, each one a property the tree has to keep:
+ * `docs/ARCHITECTURE.md` states the direction. The layers are `mcp`, `core`, `backend`, `engine`
+ * and `kernel`, and the allowed edges are:
  *
- * 1. `kernel` is the bottom: it imports nothing else from this repository.
- * 2. The layers form a DAG: `mcp`, `core` and `kernel` have no cycle at file granularity.
+ * - `kernel` is the bottom: it imports only `kernel`.
+ * - `engine` imports `engine` or `kernel`.
+ * - `backend` imports `backend`, `engine` or `kernel`.
+ * - `mcp` and `core` import their own layer or `kernel`.
+ * - `cli.ts` and `index.ts` are the composition root and are exempt from the layer edges.
+ *
+ * Two properties are checked, each one a property the tree has to keep:
+ *
+ * 1. Every layered file only imports the layers its rules allow (and never a non-layered file).
+ * 2. The graph has no cycle at file granularity, across every source file.
  *
  * The gates run without a SAP system and without the MCP server: they read the sources.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 
-const LAYERS = ["mcp", "core", "kernel"] as const;
+const LAYERS = ["mcp", "core", "backend", "engine", "kernel"] as const;
 type Layer = (typeof LAYERS)[number];
+
+const ALLOWED: Record<Layer, ReadonlySet<Layer>> = {
+  kernel: new Set(["kernel"]),
+  engine: new Set(["engine", "kernel"]),
+  backend: new Set(["backend", "engine", "kernel"]),
+  core: new Set(["core", "kernel"]),
+  mcp: new Set(["mcp", "kernel"]),
+};
 
 function sources(directory: string): string[] {
   const out: string[] = [];
@@ -52,12 +66,15 @@ function importsOf(file: string): string[] {
   return out;
 }
 
-function layerOf(file: string): Layer | undefined {
-  const head = file.replace(/^src\//, "").split("/")[0];
+function layerOf(file: string, root: string): Layer | undefined {
+  const relative = posix.relative(root, file);
+  if (relative === "" || relative.startsWith("../") || relative.startsWith("/")) return undefined;
+  const head = relative.split("/")[0];
   return (LAYERS as readonly string[]).includes(head ?? "") ? (head as Layer) : undefined;
 }
 
-const files = sources("src");
+const root = posix.normalize((process.argv[2] ?? "src").replace(/\\/g, "/"));
+const files = sources(process.argv[2] ?? "src");
 const edges = new Map<string, string[]>();
 for (const file of files)
   edges.set(
@@ -67,16 +84,25 @@ for (const file of files)
 
 const problems: string[] = [];
 
-// 1. kernel is the bottom.
+// 1. Every layered source keeps to its allowed target layers; root composition files are exempt.
 for (const [file, targets] of edges) {
-  if (layerOf(file) !== "kernel") continue;
+  const from = layerOf(file, root);
+  if (!from) continue;
   for (const target of targets) {
-    if (layerOf(target) !== "kernel")
+    const to = layerOf(target, root);
+    if (from === "kernel" && to !== "kernel") {
       problems.push(`${file} imports ${target}: kernel must stay below every layer`);
+      continue;
+    }
+    if (to === undefined || !ALLOWED[from].has(to)) {
+      problems.push(
+        `${file} imports ${target}: ${from} may import only ${[...ALLOWED[from]].join(", ")}`,
+      );
+    }
   }
 }
 
-// 2. No cycle between the layers, at file granularity.
+// 2. No cycle between files, across every source file.
 const state = new Map<string, "visiting" | "done">();
 const stack: string[] = [];
 function visit(file: string): void {

@@ -48,10 +48,10 @@ An ADT status code is not a conclusion. Four rules shape every tool.
 2. **Policy belongs to the system, not to the process.** A capability switch, the mode, the package
    allowlist and the object-name allowlist are evaluated in that order; any layer can refuse.
 3. **An answer without evidence is reported as such.** A resource that answers `200` with an empty
-   body, or whose body means nothing without another field, is answered `E_CAPABILITY_MISSING` with
-   the resource named; it is never counted as success.
+   body, or whose body means nothing without another field, is refused and the resource is named; a missing capability or template answers
+   `E_NOT_ADVERTISED`; it is never counted as success.
 4. **Capability is read from discovery.** Every session reads `/sap/bc/adt/discovery` once and
-   validates every path against it. A misspelled path answers `E_CAPABILITY_MISSING` with the nearest
+   validates every path against it. A misspelled path answers `E_NOT_ADVERTISED` with the nearest
    published path, not a bare `404`.
 
 ### 1.1 Paired skill: abap-atlas-skill

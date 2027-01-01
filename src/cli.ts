@@ -1,40 +1,43 @@
 /**
  * The process entry point.
  *
- * `index.ts` calls `run()`. The thin host handles CLI parsing, inbound transport (stdio or
- * Streamable HTTP + auth + CORS), and outbound HTTP/HTTPS (`host/http`), delegating all MCP tools,
- * resources, prompts, doctor, and encrypted secret management to the native Rust server over
- * `--host-bridge`.
+ * `index.ts` calls `run()` and owns the final catch-and-exit boundary. `CommandLine` turns the
+ * arguments into a command and flags without touching the process; `HostRunner` composes the
+ * configuration loader, logger, backend factory, backend pool, transports, output streams and
+ * signal handlers. The host itself handles CLI parsing, inbound transport (stdio or Streamable
+ * HTTP + auth + CORS), and outbound HTTP/HTTPS (`host/http`), delegating all MCP tools, resources,
+ * prompts, doctor, and encrypted secret management to a `CoreBackend`.
  */
-import { serveStdio } from "@modelcontextprotocol/server/stdio";
+import { serveStdio as defaultServeStdio } from "@modelcontextprotocol/server/stdio";
 import { basename } from "node:path";
 
+import { BackendPool } from "./backend/backend-pool.js";
+import { RustCoreBackend, type RustCoreBackendOptions } from "./backend/rust-backend.js";
 import {
+  ConfigLoader,
   primarySystemId,
-  findConfigPath,
-  loadConfig,
   resolveInboundApiKey,
   type HostConfig,
+  type LoadedConfig,
 } from "./core/config.js";
-import { serveHttp } from "./core/http-server.js";
+import { serveHttp as defaultServeHttp } from "./core/http-server.js";
+import type { CoreBackend, DoctorReport, SecretResult } from "./kernel/core-contract.js";
 import { AtlasError } from "./kernel/errors.js";
 import { log, setLogLevel } from "./kernel/log.js";
-import { RustServer } from "./kernel/rust-server.js";
-import { createServer } from "./mcp/server.js";
+import { createServer as defaultCreateServer } from "./mcp/server.js";
 
-/**
- * Starts the server or one of its internal maintenance commands. Unknown commands are refused
- * instead of falling through to serve: this binary ships without a public usage command.
- */
-function unsupportedCommand(value: string): never {
-  process.stderr.write(`abap-atlas: unsupported command: ${value}\n`);
-  process.exit(1);
-}
+export type CliCommand = "doctor" | "serve" | "secret";
 
-interface CommandLine {
-  command: "doctor" | "serve" | "secret";
+export interface CommandLineInit {
+  command: CliCommand;
   args: string[];
+  configPath: string | undefined;
+  systemId: string | undefined;
+  transportOverride: "stdio" | "http" | undefined;
 }
+
+export type CommandLineParseResult =
+  { ok: true; commandLine: CommandLine } | { ok: false; message: string };
 
 /**
  * Picks the subcommand out of the arguments, allowing host flags before it.
@@ -42,7 +45,7 @@ interface CommandLine {
  * Returns the offending argument when no command can be read, instead of letting a positional word
  * fall through to serve.
  */
-function parseCommand(argv: string[]): CommandLine | string {
+function parseCommand(argv: readonly string[]): { command: CliCommand; args: string[] } | string {
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     if (arg === "serve" || arg === "doctor" || arg === "secret") {
@@ -58,6 +61,86 @@ function parseCommand(argv: string[]): CommandLine | string {
     return arg;
   }
   return { command: "serve", args: [] };
+}
+
+/** Reads `--flag value` or `--flag=value` from the arguments, preserving their order. */
+function flagValue(argv: readonly string[], flag: string): { value?: string; missing: boolean } {
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (arg === flag) {
+      const value = argv[i + 1];
+      if (value === undefined || value.startsWith("--")) {
+        return { missing: true };
+      }
+      return { value, missing: false };
+    }
+    if (arg.startsWith(`${flag}=`)) {
+      const value = arg.slice(flag.length + 1);
+      return { value: value || undefined, missing: value.length === 0 };
+    }
+  }
+  return { missing: false };
+}
+
+/**
+ * The parsed command line: command, arguments after it, host flags and a usage error.
+ *
+ * Parsing never writes or exits; the runner turns the result into the exact stderr line and exit
+ * code the CLI has always produced.
+ */
+export class CommandLine {
+  readonly command: CliCommand;
+  readonly args: string[];
+  readonly configPath: string | undefined;
+  readonly systemId: string | undefined;
+  readonly transportOverride: "stdio" | "http" | undefined;
+
+  private constructor(init: CommandLineInit) {
+    this.command = init.command;
+    this.args = init.args;
+    this.configPath = init.configPath;
+    this.systemId = init.systemId;
+    this.transportOverride = init.transportOverride;
+  }
+
+  static parse(argv: readonly string[]): CommandLineParseResult {
+    if (argv[0] === "--help" || argv[0] === "-h" || argv[0] === "help") {
+      return { ok: false, message: `unsupported command: ${argv[0]}` };
+    }
+    if (argv.includes("--help") || argv.includes("-h")) {
+      return { ok: false, message: "unsupported command: --help" };
+    }
+    if (argv[0] === "--version" || argv[0] === "-V") {
+      return { ok: false, message: `unsupported command: ${argv[0]}` };
+    }
+    const parsed = parseCommand(argv);
+    if (typeof parsed === "string") {
+      return { ok: false, message: `unsupported command: ${parsed}` };
+    }
+    const configFlag = flagValue(argv, "--config");
+    if (configFlag.missing) {
+      return { ok: false, message: "--config needs a path" };
+    }
+    const systemFlag = flagValue(argv, "--system");
+    if (systemFlag.missing) {
+      return { ok: false, message: "--system needs a system id" };
+    }
+    const transportOverride = argv.includes("--stdio")
+      ? "stdio"
+      : argv.includes("--http")
+        ? "http"
+        : undefined;
+    return {
+      ok: true,
+      commandLine: new CommandLine({
+        command: parsed.command,
+        args: parsed.args,
+        configPath: configFlag.value,
+        systemId: systemFlag.value,
+        transportOverride,
+      }),
+    };
+  }
 }
 
 /**
@@ -89,58 +172,6 @@ function applySystemOverride(
   config.startSystems = [systemId];
 }
 
-async function readAllStdin(): Promise<string | undefined> {
-  if (process.stdin.isTTY) return undefined;
-  const chunks: Buffer[] = [];
-  for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
-  return Buffer.concat(chunks).toString("utf8");
-}
-
-async function doctor(
-  configPath: string | undefined,
-  systemId: string | undefined,
-): Promise<number> {
-  const loaded = loadConfig(configPath);
-  applySystemOverride(loaded.config, systemId, loaded.path);
-  setLogLevel(process.env["ABAP_ATLAS_LOG_LEVEL"] ?? loaded.config.server.logLevel);
-  const rust = new RustServer({
-    configPath: loaded.path,
-    ...(systemId ? { systemId } : {}),
-    allowedOrigins: loaded.config.allowedOrigins,
-    originSystems: loaded.config.originSystems,
-  });
-  try {
-    const report = await rust.doctor();
-    process.stdout.write(`config: ${loaded.path}\n`);
-    for (const warning of loaded.warnings) process.stdout.write(`warning: ${warning}\n`);
-    process.stdout.write(
-      `primary system: ${report.primarySystem ?? primarySystemId(loaded.config)}\n`,
-    );
-    for (const sys of report.systems) {
-      process.stdout.write(`policy ${sys.id} (${sys.mode}): ${sys.policySummary}\n`);
-      if (sys.journal) process.stdout.write(`journal ${sys.id}: ${sys.journal}\n`);
-      if (sys.backups) process.stdout.write(`backups ${sys.id}: ${sys.backups}\n`);
-      if (sys.ok) {
-        process.stdout.write(
-          `ok   ${sys.id} (${sys.mode}, client ${sys.client}): csrf ${sys.csrfPrefix ?? ""}..., ${sys.collections ?? 0} collections\n`,
-        );
-      } else {
-        const error = sys.error;
-        const msg =
-          typeof error === "string"
-            ? error
-            : error?.code
-              ? `${error.code}: ${error.message ?? ""}`
-              : (error?.message ?? "failed");
-        process.stdout.write(`fail ${sys.id}: ${msg}\n`);
-      }
-    }
-    return report.ok ? 0 : 1;
-  } finally {
-    await rust.close();
-  }
-}
-
 function stripHostFlags(args: string[]): string[] {
   const out: string[] = [];
   for (let i = 0; i < args.length; i++) {
@@ -157,217 +188,266 @@ function stripHostFlags(args: string[]): string[] {
   return out;
 }
 
-/** Reads `--flag value` or `--flag=value` from the arguments, preserving their order. */
-function flagValue(argv: string[], flag: string): { value?: string; missing: boolean } {
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i]!;
-    if (arg === flag) {
-      const value = argv[i + 1];
-      if (value === undefined || value.startsWith("--")) {
-        return { missing: true };
+async function readAllStdin(): Promise<string | undefined> {
+  if (process.stdin.isTTY) return undefined;
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+export interface TextWriter {
+  write(text: string): unknown;
+}
+
+export interface HostLogger {
+  setLevel(level: string | undefined): void;
+  info(message: string, fields?: Record<string, unknown>): void;
+  warn(message: string, fields?: Record<string, unknown>): void;
+}
+
+const processLogger: HostLogger = {
+  setLevel: (level) => setLogLevel(level),
+  info: (message, fields) => log.info(message, fields),
+  warn: (message, fields) => log.warn(message, fields),
+};
+
+export interface HostRunnerOptions {
+  env?: NodeJS.ProcessEnv;
+  configLoader?: ConfigLoader;
+  logger?: HostLogger;
+  backendFactory?: (options: RustCoreBackendOptions) => CoreBackend;
+  stdout?: TextWriter;
+  stderr?: TextWriter;
+  readStdin?: () => Promise<string | undefined>;
+  createServer?: typeof defaultCreateServer;
+  serveHttp?: typeof defaultServeHttp;
+  serveStdio?: typeof defaultServeStdio;
+  onSignal?: (signal: NodeJS.Signals, handler: () => void) => void;
+  exit?: (code: number) => void;
+}
+
+/**
+ * Composes and runs one CLI command over injected collaborators.
+ *
+ * Expected failures (configuration, backend answers, usage) become the same stderr line and exit
+ * code as before; unexpected failures reject so `index.ts` remains the catch-and-exit boundary.
+ */
+export class HostRunner {
+  private readonly env: NodeJS.ProcessEnv;
+  private readonly configLoader: ConfigLoader;
+  private readonly logger: HostLogger;
+  private readonly backendFactory: (options: RustCoreBackendOptions) => CoreBackend;
+  private readonly stdout: TextWriter;
+  private readonly stderr: TextWriter;
+  private readonly readStdin: () => Promise<string | undefined>;
+  private readonly createServer: typeof defaultCreateServer;
+  private readonly serveHttp: typeof defaultServeHttp;
+  private readonly serveStdio: typeof defaultServeStdio;
+  private readonly onSignal: (signal: NodeJS.Signals, handler: () => void) => void;
+  private readonly exit: (code: number) => void;
+
+  constructor(options: HostRunnerOptions = {}) {
+    this.env = options.env ?? process.env;
+    this.configLoader = options.configLoader ?? new ConfigLoader({ env: this.env });
+    this.logger = options.logger ?? processLogger;
+    this.backendFactory = options.backendFactory ?? ((settings) => new RustCoreBackend(settings));
+    this.stdout = options.stdout ?? process.stdout;
+    this.stderr = options.stderr ?? process.stderr;
+    this.readStdin = options.readStdin ?? readAllStdin;
+    this.createServer = options.createServer ?? defaultCreateServer;
+    this.serveHttp = options.serveHttp ?? defaultServeHttp;
+    this.serveStdio = options.serveStdio ?? defaultServeStdio;
+    this.onSignal =
+      options.onSignal ??
+      ((signal, handler) => {
+        process.on(signal, handler);
+      });
+    this.exit = options.exit ?? ((code) => process.exit(code));
+  }
+
+  async run(commandLine: CommandLine): Promise<number | undefined> {
+    if (commandLine.command === "secret") return this.runSecret(commandLine);
+    if (commandLine.command === "doctor") return this.runDoctor(commandLine);
+    return this.runServe(commandLine);
+  }
+
+  private async runSecret(commandLine: CommandLine): Promise<number> {
+    try {
+      let resolvedPath = commandLine.configPath;
+      if (!resolvedPath) {
+        try {
+          resolvedPath = this.configLoader.findConfigPath();
+        } catch {
+          resolvedPath = undefined;
+        }
       }
-      return { value, missing: false };
-    }
-    if (arg.startsWith(`${flag}=`)) {
-      const value = arg.slice(flag.length + 1);
-      return { value: value || undefined, missing: value.length === 0 };
-    }
-  }
-  return { missing: false };
-}
-
-async function secretCommand(args: string[], configPath: string | undefined): Promise<number> {
-  let resolvedPath = configPath;
-  if (!resolvedPath) {
-    try {
-      resolvedPath = findConfigPath();
-    } catch {
-      resolvedPath = undefined;
-    }
-  }
-  const cleanArgs = stripHostFlags(args);
-  const secretInput = cleanArgs[0] === "set" ? await readAllStdin() : undefined;
-  const rust = new RustServer({
-    ...(resolvedPath ? { configPath: resolvedPath } : {}),
-  });
-  try {
-    const result = await rust.secret(cleanArgs, secretInput);
-    if (result.output) process.stdout.write(result.output);
-    return result.exitCode;
-  } finally {
-    await rust.close();
-  }
-}
-
-export async function run(): Promise<void> {
-  const argv = process.argv.slice(2);
-  if (argv[0] === "--help" || argv[0] === "-h" || argv[0] === "help") {
-    unsupportedCommand(argv[0]);
-  }
-  if (argv.includes("--help") || argv.includes("-h")) {
-    unsupportedCommand("--help");
-  }
-  if (argv[0] === "--version" || argv[0] === "-V") {
-    unsupportedCommand(argv[0]);
-  }
-  const parsed = parseCommand(argv);
-  if (typeof parsed === "string") unsupportedCommand(parsed);
-  const { command, args } = parsed;
-  const configFlag = flagValue(argv, "--config");
-  if (configFlag.missing) {
-    process.stderr.write("abap-atlas: --config needs a path\n");
-    process.exit(1);
-  }
-  const configPath = configFlag.value;
-  const systemFlag = flagValue(argv, "--system");
-  if (systemFlag.missing) {
-    process.stderr.write("abap-atlas: --system needs a system id\n");
-    process.exit(1);
-  }
-  const systemId = systemFlag.value;
-
-  if (command === "secret") {
-    try {
-      const code = await secretCommand(args, configPath);
-      process.exit(code);
+      const cleanArgs = stripHostFlags(commandLine.args);
+      const secretInput = cleanArgs[0] === "set" ? await this.readStdin() : undefined;
+      const backend = this.backendFactory({
+        ...(resolvedPath ? { configPath: resolvedPath } : {}),
+      });
+      try {
+        const result: SecretResult = await backend.secret(cleanArgs, secretInput);
+        if (result.output) this.stdout.write(result.output);
+        return result.exitCode;
+      } finally {
+        await backend.close();
+      }
     } catch (error) {
-      process.stderr.write(
-        `abap-atlas: ${error instanceof Error ? error.message : String(error)}\n`,
-      );
-      process.exit(1);
+      this.stderr.write(`abap-atlas: ${error instanceof Error ? error.message : String(error)}\n`);
+      return 1;
     }
   }
 
-  if (command === "doctor") {
-    let code: number;
+  private async runDoctor(commandLine: CommandLine): Promise<number> {
     try {
-      code = await doctor(configPath, systemId);
+      const loaded = this.configLoader.load(commandLine.configPath);
+      applySystemOverride(loaded.config, commandLine.systemId, loaded.path);
+      this.logger.setLevel(this.env["ABAP_ATLAS_LOG_LEVEL"] ?? loaded.config.server.logLevel);
+      const backend = this.backendFactory({
+        configPath: loaded.path,
+        ...(commandLine.systemId ? { systemId: commandLine.systemId } : {}),
+        allowedOrigins: loaded.config.allowedOrigins,
+        originSystems: loaded.config.originSystems,
+      });
+      try {
+        const report: DoctorReport = await backend.doctor();
+        this.writeDoctorReport(loaded, report);
+        return report.ok ? 0 : 1;
+      } finally {
+        await backend.close();
+      }
     } catch (error) {
-      process.stderr.write(
-        `abap-atlas: ${error instanceof Error ? error.message : String(error)}\n`,
-      );
-      process.exit(1);
+      this.stderr.write(`abap-atlas: ${error instanceof Error ? error.message : String(error)}\n`);
+      return 1;
     }
-    process.exit(code);
   }
 
-  let loaded;
-  try {
-    loaded = loadConfig(configPath);
-    applySystemOverride(loaded.config, systemId, loaded.path);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    process.stderr.write(`abap-atlas: ${message}\n`);
-    process.exit(1);
+  private writeDoctorReport(loaded: LoadedConfig, report: DoctorReport): void {
+    this.stdout.write(`config: ${loaded.path}\n`);
+    for (const warning of loaded.warnings) this.stdout.write(`warning: ${warning}\n`);
+    this.stdout.write(
+      `primary system: ${report.primarySystem ?? primarySystemId(loaded.config)}\n`,
+    );
+    for (const sys of report.systems) {
+      this.stdout.write(`policy ${sys.id} (${sys.mode}): ${sys.policySummary}\n`);
+      if (sys.journal) this.stdout.write(`journal ${sys.id}: ${sys.journal}\n`);
+      if (sys.backups) this.stdout.write(`backups ${sys.id}: ${sys.backups}\n`);
+      if (sys.ok) {
+        this.stdout.write(
+          `ok   ${sys.id} (${sys.mode}, client ${sys.client}): csrf ${sys.csrfPrefix ?? ""}..., ${sys.collections ?? 0} collections\n`,
+        );
+      } else {
+        const error = sys.error;
+        const msg =
+          typeof error === "string"
+            ? error
+            : error?.code
+              ? `${error.code}: ${error.message ?? ""}`
+              : (error?.message ?? "failed");
+        this.stdout.write(`fail ${sys.id}: ${msg}\n`);
+      }
+    }
   }
 
-  setLogLevel(process.env["ABAP_ATLAS_LOG_LEVEL"] ?? loaded.config.server.logLevel);
-  for (const warning of loaded.warnings) log.warn(warning);
-
-  const transport = argv.includes("--stdio")
-    ? "stdio"
-    : argv.includes("--http")
-      ? "http"
-      : loaded.config.server.transport;
-  loaded.config.server.transport = transport;
-
-  // One native server per forwarded bearer: its cookies, CSRF token and locks belong to that
-  // identity. A refreshed JWT is a new bearer, so the cache is bounded like any other - an
-  // unbounded map would keep one idle native process per token a long-running deployment ever saw.
-  const MAX_FORWARDED_SERVERS = 16;
-  const instances = new Set<RustServer>();
-  const bearerCache = new Map<string, RustServer>();
-  const retire = (instance: RustServer): void => {
-    instances.delete(instance);
-    void instance.close().catch(() => undefined);
-  };
-  const createRustServer = (bearer?: string): RustServer => {
-    const instance = new RustServer({
-      configPath: loaded.path,
-      ...(systemId ? { systemId } : {}),
-      allowedOrigins: loaded.config.allowedOrigins,
-      originSystems: loaded.config.originSystems,
-      ...(bearer ? { forwardedBearer: bearer } : {}),
-    });
-    instances.add(instance);
-    return instance;
-  };
-  const sharedRust = createRustServer();
-  const makeRustServer = (bearer?: string): RustServer => {
-    // No forwarded token means the shared identity: reusing it keeps one native process instead of
-    // starting (and retaining) a new one for every request that carries no bearer.
-    if (!bearer) return sharedRust;
-    const existing = bearerCache.get(bearer);
-    if (existing) {
-      // Refresh recency: the map's insertion order is the LRU order.
-      bearerCache.delete(bearer);
-      bearerCache.set(bearer, existing);
-      return existing;
+  private async runServe(commandLine: CommandLine): Promise<number | undefined> {
+    let loaded: LoadedConfig;
+    try {
+      loaded = this.configLoader.load(commandLine.configPath);
+      applySystemOverride(loaded.config, commandLine.systemId, loaded.path);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.stderr.write(`abap-atlas: ${message}\n`);
+      return 1;
     }
-    const instance = createRustServer(bearer);
-    bearerCache.set(bearer, instance);
-    // Evict idle entries over the cap; a server with a request in flight is left until it is idle.
-    for (const [token, candidate] of bearerCache) {
-      if (bearerCache.size <= MAX_FORWARDED_SERVERS) break;
-      if (token === bearer || candidate.busy()) continue;
-      bearerCache.delete(token);
-      retire(candidate);
+
+    this.logger.setLevel(this.env["ABAP_ATLAS_LOG_LEVEL"] ?? loaded.config.server.logLevel);
+    for (const warning of loaded.warnings) this.logger.warn(warning);
+
+    const transport = commandLine.transportOverride ?? loaded.config.server.transport;
+    loaded.config.server.transport = transport;
+
+    // One backend per forwarded bearer: its cookies, CSRF token and locks belong to that identity.
+    const pool = new BackendPool((bearer?: string) =>
+      this.backendFactory({
+        configPath: loaded.path,
+        ...(commandLine.systemId ? { systemId: commandLine.systemId } : {}),
+        allowedOrigins: loaded.config.allowedOrigins,
+        originSystems: loaded.config.originSystems,
+        ...(bearer ? { forwardedBearer: bearer } : {}),
+      }),
+    );
+
+    const shutdown = async (signal: string): Promise<void> => {
+      this.logger.info("shutting down", { signal });
+      await pool.closeAll();
+      this.exit(0);
+    };
+    this.onSignal("SIGINT", () => void shutdown("SIGINT"));
+    this.onSignal("SIGTERM", () => void shutdown("SIGTERM"));
+
+    if (transport === "http") {
+      const apiKey = await resolveInboundApiKey(loaded.config);
+      // Validate the native binary and the full configuration before the listener accepts traffic.
+      await pool.shared().ensureInitialized();
+      const handle = await this.serveHttp({
+        config: loaded.config,
+        ...(loaded.config.server.forwardBearer
+          ? {
+              build: async (bearer?: string) =>
+                this.createServer({
+                  serverName: loaded.config.server.name,
+                  rust: pool.backend(bearer),
+                }),
+            }
+          : {
+              build: async () =>
+                this.createServer({
+                  serverName: loaded.config.server.name,
+                  rust: pool.shared(),
+                }),
+            }),
+        ...(apiKey ? { apiKey } : {}),
+      });
+      this.logger.info("ready", {
+        config: basename(loaded.path),
+        transport: "http",
+        port: handle.port,
+        ...servedSystems(loaded.config),
+        primary: primarySystemId(loaded.config),
+      });
+      return undefined;
     }
-    return instance;
-  };
 
-  const shutdown = async (signal: string): Promise<void> => {
-    log.info("shutting down", { signal });
-    await Promise.allSettled([...instances].map((instance) => instance.close()));
-    process.exit(0);
-  };
-  process.on("SIGINT", () => void shutdown("SIGINT"));
-  process.on("SIGTERM", () => void shutdown("SIGTERM"));
-
-  if (transport === "http") {
-    const apiKey = await resolveInboundApiKey(loaded.config);
-    // Validate the native binary and the full configuration before the listener accepts traffic.
-    await sharedRust.ensureInitialized();
-    const handle = await serveHttp({
-      config: loaded.config,
-      ...(loaded.config.server.forwardBearer
-        ? {
-            build: async (bearer?: string) =>
-              createServer({
-                serverName: loaded.config.server.name,
-                rust: makeRustServer(bearer),
-              }),
-          }
-        : {
-            build: async () =>
-              createServer({
-                serverName: loaded.config.server.name,
-                rust: sharedRust,
-              }),
-          }),
-      ...(apiKey ? { apiKey } : {}),
-    });
-    log.info("ready", {
+    // Verify the native binary starts and passes manifest checks before accepting stdio MCP traffic.
+    await pool.shared().ensureInitialized();
+    this.serveStdio(async () =>
+      this.createServer({
+        serverName: loaded.config.server.name,
+        rust: pool.shared(),
+      }),
+    );
+    this.logger.info("ready", {
       config: basename(loaded.path),
-      transport: "http",
-      port: handle.port,
       ...servedSystems(loaded.config),
       primary: primarySystemId(loaded.config),
     });
-    return;
+    return undefined;
   }
+}
 
-  // Verify the native binary starts and passes manifest checks before accepting stdio MCP traffic.
-  await sharedRust.ensureInitialized();
-  serveStdio(async () =>
-    createServer({
-      serverName: loaded.config.server.name,
-      rust: sharedRust,
-    }),
-  );
-  log.info("ready", {
-    config: basename(loaded.path),
-    ...servedSystems(loaded.config),
-    primary: primarySystemId(loaded.config),
-  });
+/**
+ * Parses the arguments and runs the requested command. A numeric result is the exit code the
+ * entry point must exit with; `undefined` means the server started and stays alive.
+ */
+export async function run(
+  argv: string[] = process.argv.slice(2),
+  options: HostRunnerOptions = {},
+): Promise<number | undefined> {
+  const parsed = CommandLine.parse(argv);
+  if (!parsed.ok) {
+    (options.stderr ?? process.stderr).write(`abap-atlas: ${parsed.message}\n`);
+    return 1;
+  }
+  return new HostRunner(options).run(parsed.commandLine);
 }

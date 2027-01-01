@@ -8,9 +8,13 @@
  */
 import { run } from "./cli.js";
 
-void run().catch((error: unknown) => {
-  process.stderr.write(
-    `abap-atlas: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}\n`,
-  );
-  process.exit(1);
-});
+run()
+  .then((code) => {
+    if (code !== undefined) process.exit(code);
+  })
+  .catch((error: unknown) => {
+    process.stderr.write(
+      `abap-atlas: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}\n`,
+    );
+    process.exit(1);
+  });

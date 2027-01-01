@@ -47,6 +47,12 @@ jobs:
       - name: Typecheck source and gates
         run: npm run check
 
+      - name: Typecheck tests
+        run: npm run check:test
+
+      - name: Test
+        run: npm test
+
       - name: Gates
         run: npm run gates
 

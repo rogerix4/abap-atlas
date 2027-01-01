@@ -202,7 +202,7 @@ scheme 是 `adt-atlas` 而不是 `adt`：SAP 自己的 ADT 服务器用 `adt://`
 下表按“码在哪里定”归组当前源码写出的码；它是一张映射，不是词汇表的定义。完整清单为 `src/kernel/errors.ts`
 的 `ErrorCode` 联合，以及私有 core 仓库里 `crates/atlas-server/src/serve.rs` 的 `KNOWN_CODES`、`ErrorCode`
 变体与 `crates/atlas-server/src/`、`crates/atlas-core/src/` 下各处理器的字面量。声明在清单中、但当前没有
-任何处理器写出的码不能成为答复的 `code`：宿主联合会声明一些当前无人构造的码（例如 `E_TRANSPORT_FORBIDDEN`、
+任何处理器写出的码不能成为答复的 `code`：宿主联合会声明一些当前无人构造的码（例如 `E_CAPABILITY_MISSING`、`E_TRANSPORT_FORBIDDEN`、
 `E_VERIFY_MISMATCH` 与 `E_BRIDGE_STALE`），`KNOWN_CODES` 也认得几个当前没有处理器写出的词元
 （`E_TRANSPORT_LOCKED`、`E_TRANSPORT_ORPHAN`、`E_DUMP_NOT_FOUND`、`E_INVALID_KEY`、`E_UNKNOWN_OPERATION`）；
 bridge 的转储与未知操作路径在构建答复前已把 `E_DUMP_NOT_FOUND`、`E_INVALID_KEY` 与 `E_UNKNOWN_OPERATION`
@@ -212,7 +212,7 @@ bridge 的转储与未知操作路径在构建答复前已把 `E_DUMP_NOT_FOUND`
 | --- | --- |
 | 调用自身的形状 | `E_ARGUMENTS`、`E_INVALID_ARGUMENT`、`E_CONFIRMATION`、`E_UNKNOWN_SYSTEM`、`E_UNKNOWN` |
 | 调用生命周期或本服务器自身状态 | `E_CANCELLED`、`E_SESSION_BUSY`、`E_IO` |
-| 本次部署的策略 | `E_POLICY`、`E_CAPABILITY_DISABLED`、`E_CAPABILITY_MISSING`、`E_MODE_FORBIDDEN`、`E_OBJECT_FORBIDDEN`、`E_PACKAGE_FORBIDDEN`、`E_NAMESPACE_FORBIDDEN`、`E_DESTINATION_FORBIDDEN` |
+| 本次部署的策略 | `E_POLICY`、`E_CAPABILITY_DISABLED`、`E_MODE_FORBIDDEN`、`E_OBJECT_FORBIDDEN`、`E_PACKAGE_FORBIDDEN`、`E_NAMESPACE_FORBIDDEN`、`E_DESTINATION_FORBIDDEN` |
 | 对象锁 | `E_LOCKED` |
 | 传输组织器 | `E_TRANSPORT_REQUIRED`、`E_TRANSPORT_CONSENT`、`E_TRANSPORT_RELEASED`、`E_TRANSPORT_TASK`、`E_TRANSPORT_CHECK`、`E_SOLMAN` |
 | ABAP 系统的答复 | `E_SAP`、`E_REMOTE`、`E_AUTH`、`E_AUTH_NEEDED`、`E_AUTH_REJECTED`、`E_NOT_FOUND`、`E_NOT_ADVERTISED`、`E_SQL_REFUSED`、`E_SQL_UNSUPPORTED`、`E_PAYLOAD`、`E_BRIDGE`、`E_ACTIVATION`、`E_UNSUPPORTED`、`E_NOT_EDITABLE`、`E_SESSION`、`E_CSRF`、`E_RATE_LIMITED` |
@@ -224,7 +224,7 @@ bridge 的转储与未知操作路径在构建答复前已把 `E_DUMP_NOT_FOUND`
 发布方自己给出的拒绝按其状态给码：`401` 与 `403` 回 `E_AUTH`，`423` 回 `E_LOCKED`，其余状态回
 `E_REMOTE`。参数拒绝带 `details.expected`；策略拒绝带 `details.gate`，写明是哪一条键定的。引用了另一次
 拒绝的句子只保留被引句子的第一行，因此结尾的补救动作一定是外层那一条。`E_TOOL_ERROR` 是边界的兜底，
-表示这次拒绝的生产者没有写码。
+表示这次拒绝的生产者没有写码。缺少已公布的集合、能力或模板的 release 或可选组件在发送前答 `E_NOT_ADVERTISED`；`E_CAPABILITY_MISSING` 是历史码，没有处理器会因缺能力产出它。
 
 `E_INTERNAL` 表示本服务器有缺陷，而不是系统应答：宿主把它指派给逃出工具边界的普通 JavaScript 错误，
 原生服务器把它指派给自身调用方期望形状不符的内部答复。裸的 `throw new Error` 只允许在边界会转换它的

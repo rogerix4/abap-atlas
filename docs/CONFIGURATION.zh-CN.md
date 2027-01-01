@@ -99,9 +99,10 @@ bridge 必须先安装它才能作答。该安装需要 `write` **或** `activat
 | `allowDeletePackage` | `false` | `adt_package action=delete`（`adt_package_delete` 工具） |
 | `allowTadirDelete` | `false` | 删掉不是本地 `$TMP` 的 `TADIR` 行（`adt_tadir_sweep` 的 `dryRun=false`、`adt_object_delete` 的 `purgeOrphan`） |
 
-`allowTadirDelete` 沿用 SAP 自己的切法：`$TMP` 的目录行随对象一起删；记录变更的包的目录行只打删除标记
-（`DELFLAG = 'X'`），SAP 自己的删除就是这样做的，行由拥有它的请求释放时结算。打开开关时清扫与清除也会尝试
-这样的行，但组织器接口仍拒绝删除（`TR 024`：行属于记录变更的包），于是它保持已标记状态，答复会写明。
+`allowTadirDelete` 沿用 SAP 自己的切法：`$TMP` 的目录行随对象一起删；记录变更的包的目录行保留到拥有它的
+请求释放结算，通常/8.16 只打删除标记（`DELFLAG = 'X'`），7.50 某些删除路径（实测 ADT 对象删除与包删除）
+可保持空白 `DELFLAG`。打开开关时清扫与清除也会尝试这样的行，但组织器接口仍拒绝删除（`TR 024`：行属于记录
+变更的包），于是该行仍保留（SAP 留下时的状态：已标记或空白），答复会写明。
 两条路径都不会删对象还在的行：清扫与清除都问对象自己的存储，对象还在时答复会写明。会删行的清扫还要一次二次确认，
 `confirm` 重复 `namePattern`，不给就什么都不发。
 
@@ -233,7 +234,7 @@ mode 不允许的关键词是配置错误，会在加载配置时被拒绝并点
 | 键                         | 默认值                 | 含义 |
 | -------------------------- | ---------------------- | --- |
 | `writePackages`            | `["$TMP", "Z*", "Y*"]` | Shell 风格白名单。`$TMP`、`Z*` 和 `Y*` 覆盖临时对象与客户命名空间。读取从不受此列表限制。 |
-| `writeObjects`             | `["Z*", "Y*"]`         | 创建、修改和删除只能指向什么**名字**，匹配方式同 `writePackages`。包列表回答对象住在哪里，这个键回答它叫什么——当一个工具修改的不是自己创建的对象（类方法、文本元素、增强）时，它知道名字却拿不到包。`["*"]` 完全放开该维度；空列表什么都不允许。带命名空间的对象（`/NS/CL_X`）不以 `Z` 开头，所以要写入命名空间的部署需在这里加上它的模式（如 `/NS/*`）。读取和激活从不受它限制；本服务器为自己的桥自行创建的 `$TMP` 对象按名字豁免。 |
+| `writeObjects`             | `["Z*", "Y*"]`         | 创建、修改和删除只能指向什么**名字**，匹配方式同 `writePackages`。包列表回答对象住在哪里，这个键回答它叫什么——当一个工具修改的不是自己创建的对象（类方法、文本元素、增强）时，它知道名字却拿不到包。`["*"]` 完全放开该维度；空列表什么都不允许。带命名空间的对象（`/NS/CL_X`）不以 `Z` 开头，所以要写入命名空间的部署需在这里加上它的模式（如 `/NS/*`）。读取和激活从不受它限制；本服务器为自己的桥自行创建的 `$TMP` 对象按名字豁免。锁对象（`ENQU`）只在客户锁对象命名空间 `EY*`/`EZ*` 内豁免 `Z*`/`Y*` 模式：SAP 要求锁对象名以 `E` 开头，其它 `E*` 名（SAP 的命名空间，如 `EC*`）在发送前以 `E_OBJECT_FORBIDDEN` 拒绝。 |
 | `allowedDestinations`      | `[]`                   | 本策略可以用于哪些系统，匹配方式同 `writePackages`。为空表示配置声明的每个系统。 |
 | `allowedTransportRequests` | `["*"]`                | 写入可以记入的请求 id，匹配方式同 `writePackages`。当调用点名了一个请求时检查，所以本系统不可使用的请求会在保存之前被拒绝，而不是在保存时失败。默认是通配符，也就是官方 ADT MCP server 固定此维度所用的值（`ADTMCPServer.updateAllowlistConfig` 写入 `Set.of("*")`）；在这里收窄是更严格的扩展，官方客户端会忽略该设置。 |
 | `allowedNamespaces`        | `["*"]`                | 对象名或带命名空间的包可以使用的命名空间（`/NS/`）。`*` 允许全部，精确值只允许那一个，模式只有包含 `/*` 时才生效。默认值与官方对应物同请求白名单；`[]` 也表示“任意”，所以已有配置不受影响。 |
@@ -636,13 +637,13 @@ bridge 为某个 release 上 ADT 不提供的界面提供服务（屏幕、Smart
 | `E_CAPABILITY_DISABLED`   | 开关是关的 |
 | `E_MODE_FORBIDDEN`        | 该 capability 不在 mode 白名单里；请以 `dev` 系统为目标 |
 | `E_PACKAGE_FORBIDDEN`     | 目标包在 `writePackages` 之外 |
-| `E_OBJECT_FORBIDDEN`      | 对象的**名字**在 `writeObjects` 之外：标准对象不能在这里创建、修改或删除 |
+| `E_OBJECT_FORBIDDEN`      | 对象的**名字**在 `writeObjects` 之外：标准对象不能在这里创建、修改或删除。锁对象（`ENQU`）必须位于客户命名空间 `EY*`/`EZ*`；其它 `E*` 名在发送到这里之前拒绝 |
 | `E_DESTINATION_FORBIDDEN` | 该系统在 `allowedDestinations` 之外 |
 | `E_TRANSPORT_FORBIDDEN`   | 点名的请求在 `allowedTransportRequests` 之外 |
 | `E_TRANSPORT_ORPHAN`      | 对象在 `TLOCK` 里被一个**已不存在**的请求锁着（`TK 117`）：换哪个请求号都没用，得在系统里删掉那条锁记录（SE16 表 `TLOCK`，SAP 注释 999668）。函数模块继承所属函数组的锁，所以在该函数组下建/改任何对象都会这样被拒 |
 | `E_NAMESPACE_FORBIDDEN`   | 对象或包的命名空间在 `allowedNamespaces` 之外 |
-| `E_CAPABILITY_MISSING`    | 系统没有通告该 ADT collection；某个可选组件没有安装。`details.reason` 说明是哪一种：`collection-missing`（该 release 不提供这样的 collection）、`index-inactive`（collection 已提供，但其背后的索引未激活；`sapCode` 会点出它，例如 `SRIS_SEARCH 006`）、`index-refused`（索引关闭，系统拒绝该请求）、`service-inactive`（资源存在，但其背后的 ICF 服务未激活）、`name-contract-missing`（该 release 有资源但没有按名称的参数，所以只有位置能回答） |
-| `E_NOT_ADVERTISED`        | 该路径不在本系统的 discovery 文档里：拼写有误，或者系统选错了。版本本身没有这项能力时答的是 `E_CAPABILITY_MISSING` |
+| `E_NOT_ADVERTISED`        | 该路径不在本系统的 discovery 文档里，或者该 release 缺少这项能力或模板；不发出任何请求。拼写有误、系统选错、release 或可选组件没有该能力都答此码，`details.reason` 可能说明是哪一种：`collection-missing`、`index-inactive`（`sapCode` 会点出它，例如 `SRIS_SEARCH 006`）、`index-refused`、`service-inactive`、`name-contract-missing` |
+| `E_CAPABILITY_MISSING`    | 宿主错误联合里保留的历史码；缺少能力或模板时不再产出。该 release 缺少对应能力时答 `E_NOT_ADVERTISED` |
 | `E_LOCKED`                | 另一个会话持有该对象的锁，答复点名持有者。`adt_lock action=probe` 再问一次，`action=gc_run` 释放本进程持有的锁 |
 | `E_TRANSPORT_REQUIRED`    | 该包记录变更，但没有给请求号；答复会列出该包可用的请求 |
 | `E_TRANSPORT_LOCKED`      | 该对象已被某个打开的请求记录，组织器只接受那一个请求；答复点名它 |
